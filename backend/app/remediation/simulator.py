@@ -20,7 +20,7 @@ from app.services.incidents import ConflictError, NotFoundError, get_incident
 HEALTHY_VALUES = [  # (alias substrings, healthy value)
     (("latency", "response_time"), 210.0), (("db_connection", "db_pool", "connection_pool"), 55.0),
     (("error_rate",), 0.4), (("5xx", "http_500", "errors"), 2.0), (("cpu",), 42.0), (("memory", "heap"), 58.0),
-    (("packet_loss",), 0.0), (("auth_fail", "login_fail"), 0.3), (("upstream_latency",), 300.0),
+    (("packet_loss",), 0.0), (("auth_fail", "login_fail"), 0.0), (("401",), 0.0), (("upstream_latency",), 300.0),
     (("db_query_time", "query_latency"), 120.0),
 ]
 
