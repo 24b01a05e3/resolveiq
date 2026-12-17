@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.agents.base import BaseAgent
+from app.config import settings
 from app.memory.service import MemoryService, get_memory_service
 from app.schemas import MemoryOutput, MemoryQuery
 
@@ -46,4 +47,21 @@ class MemoryAgent(BaseAgent[MemoryQuery, MemoryOutput]):
                              f"{st.explanation}")
         if not out.similar_incidents:
             out.notes.append("No similar historical incidents found; recommendations rely on runbooks only.")
+        if out.memory_backend == "hindsight":
+            out.notes.append("Similar incidents recalled from the Hindsight memory bank "
+                             f"'{settings.hindsight_bank}' (semantic, keyword, entity and temporal retrieval).")
+            if settings.hindsight_reflect:
+                self._reflect(q, out)
         return out
+
+    def _reflect(self, q: MemoryQuery, out: MemoryOutput) -> None:
+        causes = ", ".join(h.cause for h in q.root_causes) or "unknown"
+        question = (f"A new {q.category} incident on {q.service}: {q.description[:400]} "
+                    f"Suspected root cause: {causes}. Based on past incidents, which remediation actions "
+                    "worked, which failed, and what should the engineer watch out for?")
+        try:
+            out.reflection = self.memory.reflect(
+                question, context="Only cite outcomes recorded as verified; say so when history is thin.")
+        except Exception as exc:  # advisory only: the pipeline never depends on it
+            out.reflection_error = f"{type(exc).__name__}: {exc}"[:300]
+

@@ -24,7 +24,7 @@ function SystemStatus() {
       </div>
       <div className="flex items-center gap-1.5" title={data.memory.degraded_reason || ''}>
         <span className={`h-2 w-2 rounded-full ${data.memory.degraded ? 'bg-serious' : 'bg-good'}`} aria-hidden />
-        Memory: <span className="text-ink-2">{data.memory.vector_backend} · {data.memory.sqlite_active_records} records</span>
+        Memory: <span className="text-ink-2">{data.memory.vector_backend === 'hindsight' ? `Hindsight · ${data.memory.hindsight?.bank}` : data.memory.vector_backend} · {data.memory.sqlite_active_records} records</span>
       </div>
       <div className="flex items-center gap-1.5 text-warning">
         <FlaskConical size={12} aria-hidden /> Simulation-only remediation

@@ -13,3 +13,4 @@ anthropic>=1.0       # only needed when LLM_PROVIDER=anthropic
 # Optional: semantic memory (falls back to a built-in local index when absent)
 # chromadb>=0.5
 # sentence-transformers>=2.7
+hindsight-client>=1.3,<2  # Hindsight agent memory (VECTOR_BACKEND=hindsight)

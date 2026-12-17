@@ -15,7 +15,8 @@ ResolveIQ analyses a production incident from its logs and metrics. It looks up 
 | SQLAlchemy models (15 tables), SQLite with PostgreSQL-ready design | ✅ Implemented |
 | Provider-independent LLM layer: **Mock** (default), **Anthropic Claude**, **Ollama** | ✅ Implemented (Mock tested; Claude/Ollama untested here: no key or server in CI) |
 | Agent 1: Incident Analysis | ✅ Implemented + tested |
-| Agent 2: Memory & Continuous Learning (SQLite plus vector index, outcome ranking) | ✅ Implemented + tested |
+| Agent 2: Memory & Continuous Learning (**Hindsight** agent memory + SQLite outcome ledger) | ✅ Implemented + tested |
+| **Hindsight memory**: retain resolved incidents, recall similar ones, reflect on what worked | ✅ Implemented + tested with a fake server (see below) |
 | Agent 3: Solution Recommendation (runbook-only, transparent ranking) | ✅ Implemented + tested |
 | Agent 4: Validation & Safety (deterministic checks, LLM advisory only) | ✅ Implemented + tested |
 | Orchestrator (state machine, max 2 correction retries, escalation, audit) | ✅ Implemented + tested |
@@ -25,7 +26,7 @@ ResolveIQ analyses a production incident from its logs and metrics. It looks up 
 | React / Vite / Tailwind dashboard (overview, submission, analysis, agent activity, memory, recommendations, validation, remediation, post-mortem) | ✅ Implemented + tested |
 | Authentication / RBAC | ❌ Not implemented (MVP; do not expose publicly) |
 
-**Tests:** backend `52 passed` (`pytest -q`, Mock LLM, no network); frontend `17 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
+**Tests:** backend `59 passed` (`pytest -q`, Mock LLM, no network); frontend `19 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
 
 ---
 
@@ -70,6 +71,31 @@ pytest -q
 cd frontend
 npm test
 ```
+
+### Hindsight memory (recommended)
+ResolveIQ uses [Hindsight](https://github.com/vectorize-io/hindsight) as its agent memory. `backend/.env.example` sets `VECTOR_BACKEND=hindsight`.
+
+| Hindsight operation | Where ResolveIQ uses it |
+|---|---|
+| `retain` | Every historical incident and every post-mortem (symptoms, root cause, action, **verified outcome**) is stored in the bank `resolveiq-incidents`, tagged `category:`, `cause:` and `outcome:`. Corrections replace the document; deactivated records are deleted. |
+| `recall` | Agent 2 recalls similar past incidents (semantic, keyword, entity and temporal retrieval) for each new incident. |
+| `reflect` | Agent 2 asks Hindsight what worked and failed before. The answer appears in the incident's *Historical memory* tab as **advisory** text. |
+
+Rankings still use only *verified* outcomes from the SQLite ledger, so LLM-written reflection can explain history but can never promote an unproven fix. If Hindsight is not running, ResolveIQ falls back to its local index and says so in the sidebar and `/api/health`.
+
+**Start Hindsight** (it needs an LLM for memory extraction; pick one):
+
+Docker (easiest on Windows), with Claude:
+```bash
+docker run -it --name hindsight -p 8888:8888 -e HINDSIGHT_API_LLM_PROVIDER=anthropic -e HINDSIGHT_API_LLM_MODEL=claude-haiku-5-5 -e HINDSIGHT_API_LLM_API_KEY=YOUR_ANTHROPIC_KEY -v hindsight-data:/home/hindsight/.pg0 images.hindsight.ai/hindsight:latest
+```
+Free and local with Ollama: replace the three LLM settings with `-e HINDSIGHT_API_LLM_PROVIDER=ollama -e HINDSIGHT_API_LLM_MODEL=llama3.1 -e HINDSIGHT_API_LLM_BASE_URL=http://host.docker.internal:11434/v1`.
+
+Without Docker (Python 3.11+): `pip install hindsight-api`, set the same `HINDSIGHT_API_LLM_*` variables, then run `hindsight-api`.
+
+Then start the ResolveIQ backend. On first start it stores the 11 seed incidents in Hindsight (this takes a little while the first time). The sidebar should show **Memory: Hindsight · resolveiq-incidents**. If you switch an existing database to Hindsight, ResolveIQ re-indexes it automatically on startup.
+
+*Tested:* the integration has unit tests against an in-memory fake Hindsight server (retain/recall/reflect/delete, post-mortem learning, reflection failure, fallback when the server is down, re-indexing). A live run against a real Hindsight server was not possible in the build environment because its network blocks the model downloads Hindsight needs; run it once locally before the demo.
 
 ### Optional: real LLMs and semantic embeddings
 * Claude: set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `backend/.env` (default model `claude-opus-5-5`).
@@ -212,7 +238,7 @@ backend/
     database.py, models.py, schemas.py
     orchestrator.py      workflow state machine + correction loop
     agents/              base, analysis, memory, recommendation, validation, knowledge (signatures)
-    memory/              vector_store (Chroma/local + embedders), service (ranking, learning, correction)
+    memory/              hindsight_store (Hindsight retain/recall/reflect), vector_store (Chroma/local fallback), service (ranking, learning, correction)
     llm/providers.py     Mock / Anthropic / Ollama
     parsing/log_parser.py
     remediation/         registry (allowlist), simulator (approve/execute/verify)

@@ -28,4 +28,5 @@ def seed(db: Session, memory: MemoryService) -> dict:
         except DuplicateMemoryError:
             pass
     db.flush()
-    return {"runbooks_added": added_rb, "historical_added": added_h}
+    synced = memory.sync_index(db)
+    return {"runbooks_added": added_rb, "historical_added": added_h, "index_synced": bool(synced)}

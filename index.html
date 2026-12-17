@@ -148,7 +148,7 @@
     <p class="sub">The orchestrator is plain code, not an AI. It runs each agent in order, passes typed data between them, and records every step for audit.</p>
     <div class="grid g4">
       <div class="card"><div class="num">Agent 1</div><h3>Incident Analysis</h3><p>Parses logs and metrics, extracts facts with evidence IDs, classifies category and severity, and ranks root-cause hypotheses. Suspicious log lines, such as prompt-injection attempts, are quarantined.</p></div>
-      <div class="card"><div class="num">Agent 2</div><h3>Memory &amp; Learning</h3><p>Finds similar past incidents with a transparent relevance score and reports which actions <em>succeeded</em> or <em>failed</em> for the same root cause. Unverified outcomes are never counted as success.</p></div>
+      <div class="card"><div class="num">Agent 2</div><h3>Memory &amp; Learning</h3><p>Uses <strong>Hindsight</strong> agent memory to retain every resolved incident, recall similar ones and reflect on what worked. Reports which actions <em>succeeded</em> or <em>failed</em> for the same root cause; unverified outcomes never count as success.</p></div>
       <div class="card"><div class="num">Agent 3</div><h3>Solution Recommendation</h3><p>Builds options only from approved runbooks, then ranks them by hypothesis confidence, verified history, runbook fit and recovery speed, showing the breakdown for each.</p></div>
       <div class="card"><div class="num">Agent 4</div><h3>Validation &amp; Safety</h3><p>Deterministic checks for fake evidence, invented history, contradictions, destructive actions and missing rollback. It can send work back to Agent 3 for correction up to two times, then escalates.</p></div>
     </div>
@@ -241,7 +241,7 @@ npm run dev</code></pre>
     <h2>Built with</h2>
     <div class="stack" style="margin-top:18px">
       <span>Python</span><span>FastAPI</span><span>SQLAlchemy</span><span>SQLite</span><span>Pydantic</span>
-      <span>Anthropic Claude</span><span>Ollama</span><span>ChromaDB (optional)</span>
+      <span>Hindsight memory</span><span>Anthropic Claude</span><span>Ollama</span><span>ChromaDB (optional)</span>
       <span>React</span><span>Vite</span><span>Tailwind CSS</span><span>Recharts</span><span>Vitest</span><span>pytest</span>
     </div>
     <table style="margin-top:32px">
@@ -250,7 +250,7 @@ npm run dev</code></pre>
         <tr><td>Four agents, orchestrator, memory learning</td><td><span class="pill good">✓ Implemented + tested</span></td></tr>
         <tr><td>Simulated remediation with human approval</td><td><span class="pill good">✓ Implemented + tested</span></td></tr>
         <tr><td>React dashboard</td><td><span class="pill good">✓ Implemented + tested</span></td></tr>
-        <tr><td>Tests</td><td>52 backend (pytest) · 17 frontend (Vitest)</td></tr>
+        <tr><td>Tests</td><td>59 backend (pytest) · 19 frontend (Vitest)</td></tr>
         <tr><td>Authentication / RBAC</td><td><span class="pill warn">! Not yet: demo use only</span></td></tr>
       </tbody>
     </table>

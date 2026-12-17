@@ -38,6 +38,11 @@ class Settings:
     vector_dir: str = field(default_factory=lambda: os.getenv("VECTOR_DIR", "./data/vector"))
     embedding_backend: str = field(default_factory=lambda: os.getenv("EMBEDDING_BACKEND", "auto").lower())
     embedding_model: str = field(default_factory=lambda: os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2"))
+    hindsight_url: str = field(default_factory=lambda: os.getenv("HINDSIGHT_URL", "http://localhost:8888"))
+    hindsight_api_key: str = field(default_factory=lambda: os.getenv("HINDSIGHT_API_KEY", ""))
+    hindsight_bank: str = field(default_factory=lambda: os.getenv("HINDSIGHT_BANK", "resolveiq-incidents"))
+    hindsight_timeout: float = field(default_factory=lambda: float(os.getenv("HINDSIGHT_TIMEOUT", "60")))
+    hindsight_reflect: bool = field(default_factory=lambda: _bool("HINDSIGHT_REFLECT", True))
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_BYTES", "2000000")))
     seed_on_startup: bool = field(default_factory=lambda: _bool("SEED_ON_STARTUP", True))
     max_correction_retries: int = 2

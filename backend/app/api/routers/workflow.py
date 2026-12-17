@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.llm.providers import provider_status
 from app.memory.service import get_memory_service
-from app.models import AgentExecution, HistoricalResolution, IncidentAnalysis, MemoryFeedback
+from app.models import AgentExecution, HistoricalResolution, IncidentAnalysis, MemoryFeedback, MemoryReflection
 from app.schemas import (
     AnalysisOutput, ApprovalRequest, MemoryCorrection, MemoryQuery, PostmortemCreate, RejectionRequest,
 )
@@ -40,7 +40,12 @@ def similar(incident_id: str, db: Session = Depends(get_db)):
     analysis = AnalysisOutput(**a.payload)
     q = MemoryQuery(incident_id=inc.id, description=f"{inc.title}. {inc.description}", category=analysis.incident_type,
                     service=inc.service, environment=inc.environment, root_causes=analysis.possible_root_causes)
-    return get_memory_service().retrieve(db, q).model_dump()
+    out = get_memory_service().retrieve(db, q).model_dump()
+    refl = db.scalar(select(MemoryReflection).where(MemoryReflection.incident_id == inc.id)
+                     .order_by(MemoryReflection.created_at.desc()))
+    if refl is not None:  # stored when the pipeline ran; not regenerated on every view
+        out["reflection"], out["reflection_error"] = refl.text, refl.error
+    return out
 
 
 @memory_router.get("/resolutions")
