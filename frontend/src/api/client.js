@@ -10,6 +10,9 @@ export function errorMessage(err) {
   return detail || err?.message || 'Request failed'
 }
 
+// Calls that go through Hindsight (retain / recall / reflect) use an LLM and can take minutes.
+const SLOW = { timeout: 300000 }
+
 const get = (url, params) => http.get(url, { params }).then((r) => r.data)
 const post = (url, body, config) => http.post(url, body, config).then((r) => r.data)
 
@@ -31,10 +34,10 @@ export const api = {
     return post(`/incidents/${id}/logs`, form)
   },
   submitMetrics: (id, metrics) => post(`/incidents/${id}/metrics`, metrics),
-  analyze: (id) => post(`/incidents/${id}/analyze`, null, { timeout: 120000 }),
+  analyze: (id) => post(`/incidents/${id}/analyze`, null, SLOW),
   demoScenarios: () => get('/incidents/demo-scenarios'),
   createDemo: (scenario, faultInjection) =>
-    post(`/incidents/demo/${scenario}`, null, { params: { fault_injection: faultInjection }, timeout: 120000 }),
+    post(`/incidents/demo/${scenario}`, null, { params: { fault_injection: faultInjection }, ...SLOW }),
 
   // recommendations & validation
   recommendations: (id, allAttempts = false) => get(`/incidents/${id}/recommendations`, { all_attempts: allAttempts }),
@@ -49,15 +52,15 @@ export const api = {
   verify: (actionId) => post(`/remediation/${actionId}/verify`),
 
   // post-mortem
-  submitPostmortem: (id, body) => post(`/incidents/${id}/postmortem`, body),
+  submitPostmortem: (id, body) => post(`/incidents/${id}/postmortem`, body, SLOW),
 
   // memory
-  similar: (id) => get(`/memory/similar/${id}`),
+  similar: (id) => http.get(`/memory/similar/${id}`, { timeout: 120000 }).then((r) => r.data),
   resolutions: (includeInactive = false) => get('/memory/resolutions', { include_inactive: includeInactive }),
   resolutionHistory: (rid) => get(`/memory/resolutions/${rid}/history`),
   memoryStats: () => get('/memory/stats'),
-  correctMemory: (rid, body) => http.patch(`/memory/resolutions/${rid}`, body).then((r) => r.data),
-  rebuildMemory: () => post('/memory/rebuild'),
+  correctMemory: (rid, body) => http.patch(`/memory/resolutions/${rid}`, body, SLOW).then((r) => r.data),
+  rebuildMemory: () => post('/memory/rebuild', null, { timeout: 900000 }),
 
   // agents
   agentExecutions: (limit = 100) => get('/agents/executions', { limit }),
