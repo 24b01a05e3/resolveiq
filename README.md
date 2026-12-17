@@ -91,6 +91,8 @@ docker run -it --name hindsight -p 8888:8888 -e HINDSIGHT_API_LLM_PROVIDER=anthr
 ```
 Free and local with Ollama: replace the three LLM settings with `-e HINDSIGHT_API_LLM_PROVIDER=ollama -e HINDSIGHT_API_LLM_MODEL=llama3.1 -e HINDSIGHT_API_LLM_BASE_URL=http://host.docker.internal:11434/v1`.
 
+Free with Groq: use `-e HINDSIGHT_API_LLM_PROVIDER=groq -e HINDSIGHT_API_LLM_API_KEY=YOUR_GROQ_KEY -e HINDSIGHT_API_LLM_GROQ_SERVICE_TIER=on_demand` (Hindsight 1.3.2 defaults Groq to the `auto` tier, which free accounts reject). The free tier allows about 8,000 tokens a minute, so ResolveIQ queues its saves (`HINDSIGHT_RETAIN_ASYNC=true`, the default) and Hindsight works through them as the limit allows; the vector index fills over a few minutes.
+
 Without Docker (Python 3.11+): `pip install hindsight-api`, set the same `HINDSIGHT_API_LLM_*` variables, then run `hindsight-api`.
 
 Then start the ResolveIQ backend. On first start it stores the 11 seed incidents in Hindsight (this takes a little while the first time). The sidebar should show **Memory: Hindsight · resolveiq-incidents**. If you switch an existing database to Hindsight, ResolveIQ re-indexes it automatically on startup.

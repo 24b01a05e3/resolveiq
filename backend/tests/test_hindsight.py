@@ -43,7 +43,8 @@ class FakeHindsight:
     async def acreate_bank(self, bank_id, mission=None):
         self.calls.append(("create_bank", bank_id))
 
-    async def aretain(self, bank_id, content, document_id, update_mode, context, metadata, tags):
+    async def aretain(self, bank_id, content, document_id, update_mode, context, metadata, tags, **kw):
+        self.retain_kwargs = kw
         assert update_mode == "replace"
         self.calls.append(("retain", document_id, tuple(tags)))
         self.docs[document_id] = (content, metadata, tags)
@@ -153,3 +154,14 @@ def test_switching_to_hindsight_reindexes_existing_records(env, db):
     assert out["historical_added"] == 0 and out["index_synced"] is True
     assert memory.vector.count() == 11
     assert seed(db, memory)["index_synced"] is False  # already in sync: no second rebuild
+
+
+def test_queued_retain_uses_stable_operation_id():
+    from app.memory.hindsight_store import HindsightVectorStore
+    fake = FakeHindsight()
+    store = HindsightVectorStore("http://fake", "bank", client=fake, retain_async=True)
+    store.upsert(["R1"], ["same text"], [{"category": "Auth"}])
+    first = dict(fake.retain_kwargs)
+    store.upsert(["R1"], ["same text"], [{"category": "Auth"}])
+    assert first["retain_async"] is True and fake.retain_kwargs["operation_id"] == first["operation_id"]
+    store.close()

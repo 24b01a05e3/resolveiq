@@ -19,8 +19,10 @@ event loop on a background thread.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import threading
+import uuid
 from typing import Any, Optional
 
 from app.config import settings
@@ -55,8 +57,9 @@ class HindsightVectorStore(VectorStore):
     backend = "hindsight"
 
     def __init__(self, base_url: str, bank_id: str, api_key: Optional[str] = None,
-                 timeout: float = 60.0, client: Any = None):
+                 timeout: float = 60.0, client: Any = None, retain_async: bool = False):
         self.base_url, self.bank_id, self.timeout = base_url, bank_id, timeout
+        self.retain_async = retain_async
         self._loop = _LoopThread()
         if client is None:
             from hindsight_client import Hindsight  # optional dependency
@@ -90,7 +93,15 @@ class HindsightVectorStore(VectorStore):
             self._run(self.client.aretain(
                 bank_id=self.bank_id, content=text, document_id=rid, update_mode="replace",
                 context="A resolved production incident and the verified outcome of the fix that was applied",
-                metadata=_str_meta({"record_id": rid, **meta}), tags=tags))
+                metadata=_str_meta({"record_id": rid, **meta}), tags=tags,
+                **self._async_kwargs(rid, text)))
+
+    def _async_kwargs(self, rid: str, text: str) -> dict:
+        if not self.retain_async:
+            return {}
+        # Same record + same text -> same operation id, so a re-sync never queues it twice.
+        digest = hashlib.sha256(f"{self.bank_id}|{rid}|{text}".encode()).hexdigest()
+        return {"retain_async": True, "operation_id": str(uuid.uuid5(uuid.NAMESPACE_URL, digest))}
 
     def query(self, text, k, where=None):
         resp = self._run(self.client.arecall(bank_id=self.bank_id, query=text, max_tokens=4096, budget="mid"))
@@ -144,4 +155,5 @@ class HindsightVectorStore(VectorStore):
 
 def build_hindsight_store() -> HindsightVectorStore:
     return HindsightVectorStore(settings.hindsight_url, settings.hindsight_bank,
-                                settings.hindsight_api_key, settings.hindsight_timeout)
+                                settings.hindsight_api_key, settings.hindsight_timeout,
+                                retain_async=settings.hindsight_retain_async)
