@@ -1,0 +1,15 @@
+# Core (required)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+SQLAlchemy>=2.0
+python-multipart>=0.0.9
+httpx>=0.27          # Ollama provider + FastAPI TestClient
+pytest>=8.0
+
+# Optional: real LLM providers
+anthropic>=1.0       # only needed when LLM_PROVIDER=anthropic
+
+# Optional: semantic memory (falls back to a built-in local index when absent)
+# chromadb>=0.5
+# sentence-transformers>=2.7
