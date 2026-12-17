@@ -179,6 +179,10 @@ class MemoryOutput(BaseModel):
     retrieval_mode: Literal["semantic+structured", "structured_only"]
     degraded: bool
     notes: list[str] = []
+    memory_backend: str = "local"
+    # Advisory text from Hindsight `reflect`. Shown to engineers, never used for ranking.
+    reflection: Optional[str] = None
+    reflection_error: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- agent 3

@@ -191,10 +191,23 @@ class ChromaVectorStore(VectorStore):  # pragma: no cover - optional dependency
         return self.col.count()
 
 
+# Why the configured backend could not be used (read by MemoryService.status).
+last_fallback_reason: Optional[str] = None
+
+
 def build_vector_store() -> Optional[VectorStore]:
+    global last_fallback_reason
+    last_fallback_reason = None
     choice = settings.vector_backend
     if choice == "disabled":
         return None
+    if choice == "hindsight":
+        try:
+            from app.memory.hindsight_store import build_hindsight_store
+            return build_hindsight_store()
+        except Exception as exc:
+            last_fallback_reason = f"Hindsight unavailable at {settings.hindsight_url} ({type(exc).__name__}: {exc}); using local index"
+            log.warning(last_fallback_reason)
     directory = settings.resolve_path(settings.vector_dir)
     embedder = build_embedder()
     if choice in ("auto", "chroma"):

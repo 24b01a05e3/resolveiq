@@ -248,6 +248,16 @@ class AgentExecution(TimestampMixin, Base):
     llm_provider: Mapped[str] = mapped_column(String(32), default="mock")
 
 
+class MemoryReflection(TimestampMixin, Base):
+    """Advisory Hindsight `reflect` answer produced by Agent 2 for one incident. Never used for ranking."""
+    __tablename__ = "memory_reflections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    backend: Mapped[str] = mapped_column(String(32))
+    text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
 class WorkflowTransition(TimestampMixin, Base):
     __tablename__ = "workflow_transitions"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

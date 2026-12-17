@@ -15,6 +15,8 @@ from typing import Optional
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.memory import vector_store as vs_module
 from app.memory.vector_store import VectorStore, build_vector_store, tokenize
 from app.models import HistoricalResolution, MemoryFeedback, SystemEvent
 from app.schemas import (
@@ -67,9 +69,21 @@ class MemoryService:
         else:
             try:
                 self.vector = build_vector_store()
+                self.degraded_reason = vs_module.last_fallback_reason
             except Exception as exc:  # never lose the app because of the index
                 self.vector = None
                 self.degraded_reason = f"vector store init failed: {exc}"
+
+    @property
+    def backend(self) -> str:
+        return getattr(self.vector, "backend", "disabled")
+
+    def reflect(self, question: str, context: Optional[str] = None) -> str:
+        """Ask the memory backend to reason over past incidents (Hindsight only). Advisory text."""
+        fn = getattr(self.vector, "reflect", None)
+        if fn is None:
+            raise RuntimeError(f"reflection needs the Hindsight backend (current: {self.backend})")
+        return fn(question, context)
 
     # ------------------------------------------------------------------ status
     def _record_degraded(self, db: Session, message: str) -> None:
@@ -96,6 +110,11 @@ class MemoryService:
             "degraded": self.vector is None or self.degraded_reason is not None,
             "degraded_reason": self.degraded_reason or (None if self.vector else "vector index disabled"),
             "has_records": total,
+            "configured_backend": settings.vector_backend,
+            "hindsight": ({"url": settings.hindsight_url, "bank": settings.hindsight_bank,
+                           "server_version": getattr(self.vector, "server_version", None),
+                           "connected": self.backend == "hindsight"}
+                          if settings.vector_backend == "hindsight" else None),
         }
 
     # ------------------------------------------------------------------ write
@@ -177,19 +196,34 @@ class MemoryService:
 
     def rebuild_index(self, db: Session) -> dict:
         """Rebuild the semantic index from authoritative SQLite records."""
-        if self.vector is None:
+        if self.vector is None or vs_module.last_fallback_reason:
             self.vector = build_vector_store()
+            self.degraded_reason = vs_module.last_fallback_reason
         if self.vector is None:
             return {"rebuilt": 0, "backend": "disabled"}
         self.vector.reset()
         recs = db.scalars(select(HistoricalResolution).where(HistoricalResolution.is_active.is_(True))).all()
         ok = sum(1 for r in recs if self.index_record(db, r))
-        if ok == len(recs):
+        if ok == len(recs) and not vs_module.last_fallback_reason:
             self.degraded_reason = None
         db.add(SystemEvent(component="vector_memory", level="INFO",
                            message=f"vector index rebuilt from SQLite: {ok}/{len(recs)} records"))
         db.flush()
         return {"rebuilt": ok, "total": len(recs), "backend": self.vector.backend}
+
+    def sync_index(self, db: Session) -> Optional[dict]:
+        """Re-index when the backend holds fewer records than SQLite, e.g. right after
+        switching VECTOR_BACKEND to hindsight on an existing database."""
+        if self.vector is None:
+            return None
+        active = db.query(HistoricalResolution).filter_by(is_active=True).count()
+        try:
+            if self.vector.count() >= active:
+                return None
+        except Exception as exc:
+            self._record_degraded(db, f"vector count failed: {exc}")
+            return None
+        return self.rebuild_index(db)
 
     # ------------------------------------------------------------------ read
     def retrieve(self, db: Session, q: MemoryQuery) -> MemoryOutput:
@@ -235,7 +269,7 @@ class MemoryService:
         results = results[: q.top_k]
         stats = self._action_stats(results)
         return MemoryOutput(similar_incidents=results, action_stats=stats, retrieval_mode=mode,
-                            degraded=mode != "semantic+structured", notes=notes)
+                            degraded=mode != "semantic+structured", notes=notes, memory_backend=self.backend)
 
     def _score(self, r: HistoricalResolution, sem: float, q: MemoryQuery) -> SimilarIncident:
         rc = 0.0

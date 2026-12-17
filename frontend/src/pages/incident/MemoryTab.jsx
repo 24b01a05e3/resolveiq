@@ -1,4 +1,4 @@
-import { Brain, ChevronDown, ChevronRight, Info, TrendingDown, TrendingUp, Minus } from 'lucide-react'
+import { Brain, ChevronDown, ChevronRight, Info, Sparkles, TrendingDown, TrendingUp, Minus } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Badge, Card, Empty, OutcomeBadge, ScoreBreakdown } from '../../components/ui'
 
@@ -30,9 +30,22 @@ export default function MemoryTab({ memory, analyzed }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone={memory.memory_backend === 'hindsight' ? 'info' : 'neutral'} icon={Brain}>Memory: {memory.memory_backend === 'hindsight' ? 'Hindsight' : memory.memory_backend}</Badge>
         <Badge tone={memory.degraded ? 'serious' : 'good'}>Retrieval: {memory.retrieval_mode}</Badge>
         {memory.notes.filter((n) => !n.startsWith('History')).map((n) => <Badge key={n} tone="info">{n}</Badge>)}
       </div>
+
+      {(memory.reflection || memory.reflection_error) && (
+        <Card title="Hindsight reflection" icon={Sparkles}
+          action={<Badge tone="warning" icon={null}>advisory · not used for ranking</Badge>}>
+          {memory.reflection
+            ? <p className="whitespace-pre-line text-sm text-ink-1">{memory.reflection}</p>
+            : <p className="text-sm text-ink-3">Hindsight could not reflect this time ({memory.reflection_error}). Retrieval and ranking still ran.</p>}
+          <p className="mt-3 text-xs text-ink-3">
+            Agent 2 asked Hindsight what worked for similar past incidents. Rankings use only verified outcomes stored in memory, so this text can explain history but cannot promote an unproven fix.
+          </p>
+        </Card>
+      )}
 
       <Card title="How verified history influences ranking" icon={TrendingUp}>
         {stats.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{stats.map((s) => <Influence key={s.action_key} stat={s} />)}</div>

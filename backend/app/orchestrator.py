@@ -19,7 +19,8 @@ from app.agents.recommendation_agent import SolutionRecommendationAgent
 from app.agents.validation_agent import ValidationSafetyAgent
 from app.config import settings
 from app.models import (
-    Incident, IncidentAnalysis, RootCause, SolutionRecommendation, ValidationReport, WorkflowTransition,
+    Incident, IncidentAnalysis, MemoryReflection, RootCause, SolutionRecommendation, ValidationReport,
+    WorkflowTransition,
 )
 from app.schemas import (
     AnalysisInput, MemoryOutput, MemoryQuery, RecommendationInput, ValidationInput, ValidationOutcome,
@@ -103,6 +104,9 @@ class IncidentOrchestrator:
             service=inc.service, environment=inc.environment, root_causes=analysis.possible_root_causes), db, inc.id)
         if mres.status == "SUCCESS":
             memory = mres.output
+            if memory.reflection or memory.reflection_error:
+                db.add(MemoryReflection(incident_id=inc.id, backend=memory.memory_backend,
+                                        text=memory.reflection, error=memory.reflection_error))
         else:
             memory = MemoryOutput(similar_incidents=[], action_stats={}, retrieval_mode="structured_only",
                                   degraded=True, notes=[f"Memory agent failed ({mres.error}); continuing without history."])

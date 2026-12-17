@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import AgentsTab from '../pages/incident/AgentsTab'
+import MemoryTab from '../pages/incident/MemoryTab'
 import RecommendationsTab, { RecommendationCard } from '../pages/incident/RecommendationsTab'
 import RemediationTab from '../pages/incident/RemediationTab'
 import ValidationTab from '../pages/incident/ValidationTab'
@@ -99,5 +100,27 @@ describe('Approval workflow', () => {
     renderAt(<RemediationTab report={report} onChange={vi.fn()} />)
     expect(screen.getByRole('button', { name: /Execute simulation/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Verify health/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('Hindsight memory', () => {
+  const memory = {
+    memory_backend: 'hindsight', retrieval_mode: 'semantic+structured', degraded: false, notes: [],
+    action_stats: {}, similar_incidents: [],
+    reflection: 'Increasing the DB pool worked before (INC-102); restarting did not (INC-101).',
+  }
+
+  it('shows the backend and the advisory Hindsight reflection', () => {
+    renderAt(<MemoryTab memory={memory} analyzed />)
+    expect(screen.getByText('Memory: Hindsight')).toBeInTheDocument()
+    expect(screen.getByText('Hindsight reflection')).toBeInTheDocument()
+    expect(screen.getByText(/INC-102/)).toBeInTheDocument()
+    expect(screen.getByText(/not used for ranking/)).toBeInTheDocument()
+  })
+
+  it('explains a failed reflection without hiding the rest of memory', () => {
+    renderAt(<MemoryTab memory={{ ...memory, reflection: null, reflection_error: 'TimeoutError' }} analyzed />)
+    expect(screen.getByText(/could not reflect this time \(TimeoutError\)/)).toBeInTheDocument()
+    expect(screen.getByText('How verified history influences ranking')).toBeInTheDocument()
   })
 })
