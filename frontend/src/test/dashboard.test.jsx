@@ -63,12 +63,12 @@ describe('Overview dashboard', () => {
     })
     renderAt(<OverviewPage />)
     expect(await screen.findByText('Agent impact')).toBeInTheDocument()
-    expect(screen.getByText(/56\.5 → 12/)).toBeInTheDocument()
+    expect(screen.getByText(/57 → 12/)).toBeInTheDocument()
     expect(screen.getByText('79% faster')).toBeInTheDocument()
     expect(screen.getByText('₹2,22,500')).toBeInTheDocument()
     expect(screen.getByText('5 of 6 incidents matched a past incident')).toBeInTheDocument()
-    expect(screen.getByText('e.g. restart app service failed in INC-101')).toBeInTheDocument()
-    expect(screen.getByText('2 open incidents past SLA ·')).toBeInTheDocument()
+    expect(screen.getByText('e.g. “Restart app service” failed in INC-101')).toBeInTheDocument()
+    expect(screen.getByText('2 open incidents are past SLA')).toBeInTheDocument()
   })
 
   it('still loads the dashboard when the impact endpoint fails', async () => {

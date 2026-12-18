@@ -1,4 +1,4 @@
-import { Activity, Bot, Brain, Gauge, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
+import { Activity, Bot, Brain, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { CategoryBarChart, OutcomeBreakdown } from '../components/charts'
@@ -159,6 +159,13 @@ function fmtMinutes(m) {
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const pct = (v) => (v == null ? '-' : `${v}%`)
 const min1 = (m) => Number(Number(m).toFixed(1))
+function avoidedNote(examples) {
+  if (!examples.length) return 'Counted once a fix has been executed'
+  const action = examples[0].action_key
+  const name = action.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase())
+  const refs = [...new Set(examples.filter((e) => e.action_key === action).map((e) => e.failed_in))]
+  return `e.g. “${name}” failed in ${refs.join(', ')}`
+}
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 // "Agent impact": proof the agents helped. Every number comes from GET /api/dashboard/impact,
@@ -166,24 +173,18 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 function AgentImpact({ m }) {
   const { speed: s, sla, intelligence: i } = m
   const compared = s.incidents_compared
-  const sampleNote = compared ? `based on ${plural(compared, 'resolved incident')} with a post-mortem` : 'needs a successful post-mortem'
-  const avoidedEx = i.failed_fixes_avoided.examples[0]
   return (
-    <section aria-labelledby="impact-title" className="mt-6 rounded-2xl border border-accent/40 bg-accent/5 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="impact-title" className="flex items-center gap-2 text-lg font-semibold"><Gauge className="h-5 w-5 text-accent" aria-hidden />Agent impact</h2>
-          <p className="mt-1 text-sm text-ink-2">Proof the agents helped: faster resolution, fewer repeated mistakes. Calculated from your incidents, post-mortems and memory.</p>
-        </div>
-        <Badge tone="warning">Simulated demo data</Badge>
-      </div>
+    <section aria-labelledby="impact-title" className="mt-6 rounded-2xl border border-[#23416a] bg-[#111a26] p-6">
+      <h2 id="impact-title" className="text-xl font-bold">Agent impact</h2>
+      <p className="mt-1 text-sm text-ink-2">Proof the agents helped: faster resolution, fewer repeated mistakes. Calculated from your incidents and post-mortems.</p>
+      <span className="mt-3 inline-block rounded-md border border-[#5a4410] px-2 py-1 text-xs text-warning">Calculated from simulated demo data</span>
 
       <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Speed and business impact</h3>
       <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <OverviewCard label="Time to resolve: before → now"
-          value={compared ? `${min1(s.before_minutes)} → ${min1(s.now_minutes)}` : '-'} unit={compared ? 'min' : null}
+          value={compared ? `${Math.round(s.before_minutes)} → ${Math.round(s.now_minutes)}` : '-'} unit={compared ? 'min' : null}
           sub={compared ? <><b className="text-good">{s.faster_percent}% faster</b> than similar past incidents</> : 'no comparison yet'}
-          note={`Past: verified history, same root cause · Now: post-mortem time · ${sampleNote}`} />
+          note="Past: verified history, same root cause · Now: post-mortem time" />
         <OverviewCard label="Time saved by agents" tone={compared ? 'good' : 'default'}
           value={compared ? min1(s.time_saved_minutes) : '-'} unit={compared ? 'min' : null}
           sub={compared ? `across ${plural(compared, 'resolved incident')}` : 'resolve an incident and submit its post-mortem'}
@@ -191,21 +192,21 @@ function AgentImpact({ m }) {
         <OverviewCard label="Estimated cost saved" tone={compared ? 'good' : 'default'}
           value={compared ? inr.format(s.cost_saved_inr) : '-'}
           sub={`at ${inr.format(s.cost_per_minute_inr)} per minute of downtime`}
-          note="Estimate · set COST_PER_MINUTE_INR to change the rate" />
+          note="Estimate · rate is configurable" />
         <OverviewCard label="SLA breaches" tone={sla.breach_percent ? 'critical' : sla.resolved_with_time ? 'good' : 'default'}
           value={pct(sla.breach_percent)}
-          sub={sla.resolved_with_time ? `${sla.breached} of ${sla.resolved_with_time} resolved incidents were late` : 'nothing resolved yet'}
-          note={<>{sla.open_past_sla ? <span className="text-critical">{plural(sla.open_past_sla, 'open incident')} past SLA · </span> : null}P1 60 min · P2 4 h · P3 1 day · P4 3 days</>} />
+          sub={sla.resolved_with_time ? 'of resolved incidents were late' : 'nothing resolved yet'}
+          note={<>{sla.open_past_sla ? <span className="text-critical">{sla.open_past_sla} open {sla.open_past_sla === 1 ? 'incident is' : 'incidents are'} past SLA</span> : 'No open incidents past SLA'} · P1 60 min, P2 4 h</>} />
       </div>
 
       <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Agent intelligence</h3>
       <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <OverviewCard label="Memory match rate" tone="accent" value={pct(i.memory_match.percent)}
           sub={`${i.memory_match.matched} of ${i.memory_match.analysed} incidents matched a past incident`}
-          note="Recommendations cited a real past incident from memory" />
+          note="Agent 2 found similar verified history" />
         <OverviewCard label="Failed fixes avoided" tone="accent" value={i.failed_fixes_avoided.count}
-          sub="fixes that failed before for the same root cause, not repeated"
-          note={avoidedEx ? `e.g. ${avoidedEx.action_key.replaceAll('_', ' ')} failed in ${avoidedEx.failed_in}` : 'Counted once a fix has been executed'} />
+          sub="fixes that failed before were ranked down and not used"
+          note={avoidedNote(i.failed_fixes_avoided.examples)} />
         <OverviewCard label="First-fix success" tone="accent" value={pct(i.first_fix_success.percent)}
           sub={`${i.first_fix_success.first_fix} of ${i.first_fix_success.resolved} resolved on the first fix`}
           note="No trial and error" />
@@ -216,7 +217,7 @@ function AgentImpact({ m }) {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-line bg-surface-1 p-4">
-          <h3 className="text-sm font-semibold">Time to resolve: before vs now</h3>
+          <h3 className="text-[15px] font-semibold">Time to resolve: before vs now</h3>
           <div className="mt-2 flex gap-4 text-xs text-ink-2">
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-ink-3" />Past similar incidents</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent" />With ResolveIQ</span>
@@ -226,7 +227,7 @@ function AgentImpact({ m }) {
           )}
         </div>
         <div className="rounded-xl border border-line bg-surface-1 p-4">
-          <h3 className="text-sm font-semibold">Incidents by priority</h3>
+          <h3 className="text-[15px] font-semibold">Incidents by priority</h3>
           <PriorityBars rows={m.priorities} />
           <p className="mt-3 text-xs text-ink-3">SLA targets: P1 60 min · P2 4 h · P3 1 day · P4 3 days</p>
         </div>
@@ -237,10 +238,11 @@ function AgentImpact({ m }) {
 
 function BeforeNowBars({ rows }) {
   const max = Math.max(...rows.map((r) => Math.max(r.before_minutes, r.now_minutes)), 1)
+  const sorted = [...rows].sort((a, b) => b.before_minutes - a.before_minutes)
   return (
     <ul className="mt-4 space-y-4" aria-label="Time to resolve before and now, by category">
-      {rows.map((r) => (
-        <li key={r.category} className="grid grid-cols-[110px_1fr] items-center gap-3"
+      {sorted.map((r) => (
+        <li key={r.category} className="grid grid-cols-[120px_1fr] items-center gap-3"
           title={`${r.category}: ${r.before_minutes} min before, ${r.now_minutes} min now (${plural(r.incidents, 'incident')})`}>
           <span className="truncate text-sm text-ink-2">{r.category}</span>
           <div className="space-y-1">
@@ -262,7 +264,7 @@ function Bar({ value, max, className, text }) {
   )
 }
 
-const PRIORITY_COLOR = { P1: 'bg-critical', P2: 'bg-serious', P3: 'bg-warning', P4: 'bg-ink-3' }
+const PRIORITY_COLOR = { P1: 'bg-[#f06464]', P2: 'bg-[#fb923c]', P3: 'bg-warning', P4: 'bg-ink-3' }
 
 function PriorityBars({ rows }) {
   const max = Math.max(...rows.map((r) => r.count), 1)
