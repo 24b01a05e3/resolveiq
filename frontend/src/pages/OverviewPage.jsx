@@ -1,9 +1,9 @@
-import { Activity, Bot, Brain, CircleCheck, Clock, HeartPulse, ListChecks, RefreshCw, Siren, TrendingUp } from 'lucide-react'
+import { Activity, Bot, Brain, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { CategoryBarChart, OutcomeBreakdown } from '../components/charts'
 import IncidentTable from '../components/IncidentTable'
-import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader, StatTile } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader } from '../components/ui'
 import { AGENT_LABEL } from '../lib/labels'
 import { fmtPct, useApi } from '../lib/useApi'
 
@@ -19,6 +19,7 @@ export default function OverviewPage() {
   if (loading && !data) return <Loading label="Loading dashboard…" />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
   const { overview: o, categories, services, memory } = data
+  const pending = o.pending_incidents ?? (o.open_incidents + o.escalated_incidents)
 
   return (
     <>
@@ -31,13 +32,23 @@ export default function OverviewPage() {
         </>}
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-        <StatTile label="Total incidents" value={o.total_incidents} icon={ListChecks} />
-        <StatTile label="Critical" value={o.critical_incidents} icon={Siren} tone={o.critical_incidents ? 'critical' : 'default'} />
-        <StatTile label="Open" value={o.open_incidents} icon={Activity} hint={`${o.escalated_incidents} escalated`} />
-        <StatTile label="Resolved" value={o.resolved_incidents} icon={CircleCheck} tone={o.resolved_incidents ? 'good' : 'default'} />
-        <StatTile label="Avg resolution" value={o.avg_resolution_minutes == null ? '-' : `${o.avg_resolution_minutes}m`} icon={Clock} hint="simulated recovery" />
-        <StatTile label="Verified success" value={fmtPct(o.verified_success_rate)} icon={TrendingUp} hint="of verified outcomes in memory" tone="accent" />
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <OverviewCard label="Total incidents" value={o.total_incidents} sub="reported so far"
+          note="Every incident ever reported" />
+        <OverviewCard label="Resolved" value={o.resolved_incidents} sub="fixed and verified" tone="good"
+          note="Fix applied and health checks passed" />
+        <OverviewCard label="Pending" value={pending} sub="still to be resolved" tone="warning"
+          note={pendingNote(o)} />
+        <OverviewCard label="Critical" value={o.critical_incidents} tone="critical"
+          sub={`${o.critical_pending ?? 0} still pending`} note="Highest severity: fix these first" />
+        <OverviewCard label="Avg time to resolve"
+          value={o.avg_resolution_minutes == null ? '-' : fmtMinutes(o.avg_resolution_minutes)}
+          unit={o.avg_resolution_minutes == null ? null : 'min'}
+          sub={o.avg_resolution_minutes == null ? 'nothing resolved yet' : 'from report to verified fix'}
+          note="Simulated recovery time" />
+        <OverviewCard label="Fix success rate" value={fmtPct(o.verified_success_rate)} tone="accent"
+          sub={o.verified_outcomes ? `${o.verified_successes} of ${o.verified_outcomes} verified fixes worked` : 'no verified fixes yet'}
+          note="From verified outcomes in memory" />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
@@ -59,7 +70,10 @@ export default function OverviewPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Recent incidents" icon={ListChecks} className="lg:col-span-2" bodyClass="p-2"
-          action={<Link to="/incidents" className="text-xs text-accent hover:underline">View all</Link>}>
+          action={<Link to="/incidents" className="text-xs text-accent hover:underline">View all {o.total_incidents}</Link>}>
+          {o.total_incidents > o.recent_incidents.length && (
+            <p className="px-3 pb-1 text-xs text-ink-3">Latest {o.recent_incidents.length} of {o.total_incidents}</p>
+          )}
           {o.recent_incidents.length ? <IncidentTable incidents={o.recent_incidents} compact /> : <Empty title="No incidents yet" />}
         </Card>
         <Card title="Service health" icon={HeartPulse}>
@@ -104,4 +118,36 @@ export default function OverviewPage() {
       </Card>
     </>
   )
+}
+
+
+const TONE = { default: 'text-ink-1', good: 'text-good', warning: 'text-warning', critical: 'text-critical', accent: 'text-accent' }
+
+function OverviewCard({ label, value, unit, sub, note, tone = 'default' }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface-1 p-4">
+      <div className="text-sm font-medium text-ink-2">{label}</div>
+      <div className={`whitespace-nowrap text-3xl font-semibold tabular-nums ${TONE[tone]}`}>
+        {value}{unit && <span className="ml-1 text-lg font-medium">{unit}</span>}
+      </div>
+      <div className="text-sm text-ink-1/85">{sub}</div>
+      <div className="mt-auto border-t border-line pt-2 text-xs text-ink-3">{note}</div>
+    </div>
+  )
+}
+
+function pendingNote(o) {
+  const b = o.pending_breakdown
+  if (!b) return 'Not yet resolved'
+  const parts = [
+    b.awaiting_approval && `${b.awaiting_approval} waiting for approval`,
+    b.fix_failed && `${b.fix_failed} fix failed`,
+    b.in_progress && `${b.in_progress} being worked on`,
+    b.escalated && `${b.escalated} escalated`,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'Nothing waiting'
+}
+
+function fmtMinutes(m) {
+  return m >= 10 ? Math.round(m) : Number(m.toFixed(1))
 }

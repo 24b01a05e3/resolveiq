@@ -97,6 +97,9 @@ def incident_report(db: Session, inc: Incident) -> dict:
     }
 
 
+RECENT_LIMIT = 6
+
+
 def dashboard_overview(db: Session) -> dict:
     incs = db.scalars(select(Incident)).all()
     open_states = {"RECEIVED", "ANALYZING", "MEMORY_RETRIEVAL", "RECOMMENDING", "VALIDATING",
@@ -107,7 +110,10 @@ def dashboard_overview(db: Session) -> dict:
     hist = db.scalars(select(HistoricalResolution).where(HistoricalResolution.is_active.is_(True))).all()
     vs = sum(1 for h in hist if h.outcome_status == "VERIFIED_SUCCESS")
     vf = sum(1 for h in hist if h.outcome_status == "VERIFIED_FAILURE")
-    recent = sorted(incs, key=lambda i: i.created_at, reverse=True)[:10]
+    recent = sorted(incs, key=lambda i: i.created_at, reverse=True)[:RECENT_LIMIT]
+    pending = [i for i in incs if i.status != "RESOLVED"]
+    in_progress = {"RECEIVED", "ANALYZING", "MEMORY_RETRIEVAL", "RECOMMENDING", "VALIDATING",
+                   "EXECUTING_SIMULATION", "VERIFYING"}
     agents = Counter()
     durations_by_agent: dict[str, list[float]] = {}
     for r in db.scalars(select(AgentExecution)).all():
@@ -121,6 +127,17 @@ def dashboard_overview(db: Session) -> dict:
         "escalated_incidents": sum(1 for i in incs if i.status == "ESCALATED"),
         "avg_resolution_minutes": round(sum(durations) / len(durations), 2) if durations else None,
         "verified_success_rate": round(vs / (vs + vf), 3) if (vs + vf) else None,
+        # Plain-language breakdown for the overview cards. "Pending" = anything not resolved.
+        "pending_incidents": len(pending),
+        "pending_breakdown": {
+            "awaiting_approval": sum(1 for i in pending if i.status == "AWAITING_APPROVAL"),
+            "fix_failed": sum(1 for i in pending if i.status == "FAILED"),
+            "in_progress": sum(1 for i in pending if i.status in in_progress),
+            "escalated": sum(1 for i in pending if i.status == "ESCALATED"),
+        },
+        "critical_pending": sum(1 for i in pending if i.severity == "Critical"),
+        "verified_successes": vs,
+        "verified_outcomes": vs + vf,
         "recent_incidents": [incident_summary(i) for i in recent],
         "agent_activity": [{"agent": a, "executions": sum(v for (n, _), v in agents.items() if n == a),
                             "failures": agents.get((a, "FAILED"), 0),
