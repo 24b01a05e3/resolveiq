@@ -1,14 +1,14 @@
-import { Bot, CircleCheck, CircleX, RefreshCw } from 'lucide-react'
+import { Bot, CircleCheck, CircleX } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader, StatTile } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader, StatTile, RefreshButton } from '../components/ui'
 import { AGENT_LABEL } from '../lib/labels'
 import { fmtDate, useApi } from '../lib/useApi'
 
 export default function AgentsPage() {
   const [agent, setAgent] = useState('ALL')
-  const { data, error, loading, reload } = useApi(async () => {
+  const { data, error, loading, updatedAt, reload } = useApi(async () => {
     const [runs, provider] = await Promise.all([api.agentExecutions(300), api.provider()])
     return { runs, provider }
   }, [])
@@ -19,7 +19,7 @@ export default function AgentsPage() {
   return (
     <>
       <PageHeader title="Agent activity" subtitle="Every agent execution, with timing, inputs, outputs and errors."
-        actions={<Button variant="secondary" icon={RefreshCw} onClick={() => reload()}>Refresh</Button>} />
+        actions={<RefreshButton loading={loading} updatedAt={updatedAt} error={error} onClick={reload} />} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {Object.entries(AGENT_LABEL).map(([k, label]) => {
           const mine = runs.filter((r) => r.agent === k)

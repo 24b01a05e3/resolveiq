@@ -1,8 +1,8 @@
-import { Brain, Database, History, Pencil, RefreshCw, X } from 'lucide-react'
+import { Brain, Database, History, Pencil, X } from 'lucide-react'
 import { useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import { OutcomeBreakdown } from '../components/charts'
-import { Badge, Button, Card, Empty, ErrorState, Loading, OutcomeBadge, PageHeader, StatTile } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorState, Loading, OutcomeBadge, PageHeader, StatTile, RefreshButton } from '../components/ui'
 import { fmtDate, fmtPct, useApi } from '../lib/useApi'
 
 const OUTCOMES = ['VERIFIED_SUCCESS', 'VERIFIED_FAILURE', 'UNVERIFIED']
@@ -66,7 +66,7 @@ export default function MemoryPage() {
   const [editing, setEditing] = useState(null)
   const [rebuild, setRebuild] = useState(null)
   const [filter, setFilter] = useState('ALL')
-  const { data, error, loading, reload } = useApi(async () => {
+  const { data, error, loading, updatedAt, reload } = useApi(async () => {
     const [stats, records] = await Promise.all([api.memoryStats(), api.resolutions()])
     return { stats, records }
   }, [])
@@ -85,7 +85,7 @@ export default function MemoryPage() {
     <>
       <PageHeader title="Historical memory" subtitle="SQLite is the source of truth; the vector index is a retrieval aid that can be rebuilt from it."
         actions={<>
-          <Button variant="secondary" icon={RefreshCw} onClick={() => reload()}>Refresh</Button>
+          <RefreshButton loading={loading} updatedAt={updatedAt} error={error} onClick={reload} />
           <Button variant="secondary" icon={Database} loading={rebuild?.busy} onClick={doRebuild}>Rebuild vector index</Button>
         </>} />
       {rebuild?.busy && <div className="mb-4"><Badge tone="info">Re-indexing every record. With Hindsight this calls an LLM per record and can take a few minutes; keep this page open.</Badge></div>}

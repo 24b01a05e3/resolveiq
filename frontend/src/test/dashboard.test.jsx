@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import AgentsPage from '../pages/AgentsPage'
@@ -76,6 +76,15 @@ describe('Overview dashboard', () => {
     renderAt(<OverviewPage />)
     expect(await screen.findByText('Total incidents')).toBeInTheDocument()
     expect(screen.queryByText('Agent impact')).not.toBeInTheDocument()
+  })
+
+  it('Refresh reloads the data and shows when it was updated', async () => {
+    renderAt(<OverviewPage />)
+    await screen.findByText('Total incidents')
+    expect(screen.getByText(/^Updated /)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    await waitFor(() => expect(api.overview).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText(/^Updated /)).toBeInTheDocument()
   })
 
   it('shows an error with a retry button when the backend is down', async () => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../api/client'
 
-// Small data-loading hook: { data, error, loading, reload }.
+// Small data-loading hook: { data, error, loading, updatedAt, reload }.
 export function useApi(fn, deps = []) {
-  const [state, setState] = useState({ data: null, error: null, loading: true })
+  const [state, setState] = useState({ data: null, error: null, loading: true, updatedAt: null })
   const fnRef = useRef(fn)
   fnRef.current = fn
 
@@ -11,7 +11,7 @@ export function useApi(fn, deps = []) {
     if (!silent) setState((s) => ({ ...s, loading: true }))
     try {
       const data = await fnRef.current()
-      setState({ data, error: null, loading: false })
+      setState({ data, error: null, loading: false, updatedAt: new Date() })
       return data
     } catch (err) {
       setState((s) => ({ ...s, error: errorMessage(err), loading: false }))
