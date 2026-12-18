@@ -74,3 +74,13 @@ def test_dashboard_and_memory_endpoints(client):
     assert client.post("/api/memory/rebuild").json()["rebuilt"] >= 11
     assert client.get("/api/agents/provider").json()["active"] == "mock"
     assert client.get("/api/health").json()["simulation_only"] is True
+
+
+def test_overview_explains_pending_and_caps_recent(client):
+    for _ in range(8):
+        client.post("/api/incidents/demo/payment_api_degradation")
+    ov = client.get("/api/dashboard/overview").json()
+    assert ov["total_incidents"] == 8 and len(ov["recent_incidents"]) == 6
+    assert ov["pending_incidents"] == 8 and ov["pending_breakdown"]["awaiting_approval"] == 8
+    assert ov["critical_pending"] <= ov["critical_incidents"]
+    assert ov["verified_successes"] <= ov["verified_outcomes"]

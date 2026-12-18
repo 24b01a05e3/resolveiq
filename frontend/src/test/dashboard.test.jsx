@@ -29,6 +29,23 @@ describe('Overview dashboard', () => {
     expect(api.overview).toHaveBeenCalledTimes(1)
   })
 
+  it('explains each card and limits recent incidents to the latest 6', async () => {
+    const f = fx()
+    const many = Array.from({ length: 6 }, (_, i) => ({ ...f.overview.recent_incidents[0], id: i + 100, reference: `INC-${900 + i}` }))
+    api.overview.mockResolvedValue({
+      ...f.overview, total_incidents: 14, recent_incidents: many,
+      pending_incidents: 7, pending_breakdown: { awaiting_approval: 6, fix_failed: 1, in_progress: 0, escalated: 0 },
+      critical_pending: 2, verified_successes: 9, verified_outcomes: 11,
+    })
+    renderAt(<OverviewPage />)
+    expect(await screen.findByText('reported so far')).toBeInTheDocument()
+    expect(screen.getByText('6 waiting for approval · 1 fix failed')).toBeInTheDocument()
+    expect(screen.getByText('2 still pending')).toBeInTheDocument()
+    expect(screen.getByText('9 of 11 verified fixes worked')).toBeInTheDocument()
+    expect(screen.getByText(/Latest 6 of 14/)).toBeInTheDocument()
+    expect(screen.getByText('View all 14')).toBeInTheDocument()
+  })
+
   it('shows an error with a retry button when the backend is down', async () => {
     api.overview.mockRejectedValue(new Error('Network Error'))
     renderAt(<OverviewPage />)
