@@ -19,10 +19,8 @@ event loop on a background thread.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import threading
-import uuid
 from typing import Any, Optional
 
 from app.config import settings
@@ -94,14 +92,21 @@ class HindsightVectorStore(VectorStore):
                 bank_id=self.bank_id, content=text, document_id=rid, update_mode="replace",
                 context="A resolved production incident and the verified outcome of the fix that was applied",
                 metadata=_str_meta({"record_id": rid, **meta}), tags=tags,
-                **self._async_kwargs(rid, text)))
+                **({"retain_async": True} if self.retain_async else {})))
 
-    def _async_kwargs(self, rid: str, text: str) -> dict:
-        if not self.retain_async:
-            return {}
-        # Same record + same text -> same operation id, so a re-sync never queues it twice.
-        digest = hashlib.sha256(f"{self.bank_id}|{rid}|{text}".encode()).hexdigest()
-        return {"retain_async": True, "operation_id": str(uuid.uuid5(uuid.NAMESPACE_URL, digest))}
+    def existing_ids(self) -> set[str]:
+        """Document ids Hindsight has finished storing (queued or failed retains are not listed)."""
+        ids: set[str] = set()
+        cursor = None
+        while True:
+            kwargs = {"limit": 1000}
+            if cursor:
+                kwargs["cursor"] = cursor
+            resp = self._run(self.client.documents.list_documents(self.bank_id, **kwargs))
+            ids.update(item.id for item in (getattr(resp, "items", None) or []))
+            cursor = getattr(resp, "next_cursor", None)
+            if not cursor:
+                return ids
 
     def query(self, text, k, where=None):
         resp = self._run(self.client.arecall(bank_id=self.bank_id, query=text, max_tokens=4096, budget="mid"))
