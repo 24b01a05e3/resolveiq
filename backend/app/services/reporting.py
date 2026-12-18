@@ -1,15 +1,17 @@
 """Read models: full incident report, workflow status, dashboard statistics."""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
     AgentExecution, HistoricalResolution, Incident, IncidentAnalysis, IncidentLog, Postmortem, RemediationAction,
-    SolutionRecommendation, ValidationReport, WorkflowTransition,
+    RootCause, SolutionRecommendation, ValidationReport, WorkflowTransition,
 )
+from app.config import settings
 from app.services.incidents import load_evidence
 
 
@@ -114,6 +116,7 @@ def dashboard_overview(db: Session) -> dict:
     pending = [i for i in incs if i.status != "RESOLVED"]
     in_progress = {"RECEIVED", "ANALYZING", "MEMORY_RETRIEVAL", "RECOMMENDING", "VALIDATING",
                    "EXECUTING_SIMULATION", "VERIFYING"}
+    matched = memory_matches(db, recent)
     agents = Counter()
     durations_by_agent: dict[str, list[float]] = {}
     for r in db.scalars(select(AgentExecution)).all():
@@ -138,7 +141,7 @@ def dashboard_overview(db: Session) -> dict:
         "critical_pending": sum(1 for i in pending if i.severity == "Critical"),
         "verified_successes": vs,
         "verified_outcomes": vs + vf,
-        "recent_incidents": [incident_summary(i) for i in recent],
+        "recent_incidents": [{**incident_summary(i), "memory_matched": matched.get(i.id)} for i in recent],
         "agent_activity": [{"agent": a, "executions": sum(v for (n, _), v in agents.items() if n == a),
                             "failures": agents.get((a, "FAILED"), 0),
                             "avg_duration_ms": round(sum(d) / len(d), 2)} for a, d in durations_by_agent.items()],
@@ -160,3 +163,169 @@ def service_health(db: Session) -> list[dict]:
     for s in out.values():
         s["health"] = "degraded" if s["open"] else "healthy"
     return list(out.values())
+
+
+# ------------------------------------------------------------------ agent impact
+# Read-only metrics that show whether the agents helped. Every number is calculated
+# from stored incidents, recommendations, remediations, post-mortems and memory.
+
+PRIORITY = {"Critical": "P1", "High": "P2", "Medium": "P3", "Low": "P4"}
+SLA_MINUTES = {"P1": 60, "P2": 240, "P3": 1440, "P4": 4320}
+
+
+def _utc(dt):
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def memory_matches(db: Session, incs) -> dict:
+    """incident id -> True/False: did the validated recommendations cite a real past incident?
+    None when the incident has no recommendations yet."""
+    ids = [i.id for i in incs]
+    if not ids:
+        return {}
+    known = set(db.scalars(select(HistoricalResolution.incident_ref)).all())
+    latest: dict[str, int] = {}
+    rows = db.scalars(select(SolutionRecommendation).where(SolutionRecommendation.incident_id.in_(ids))).all()
+    for r in rows:
+        latest[r.incident_id] = max(latest.get(r.incident_id, -1), r.attempt)
+    out = {i: False for i in latest}
+    for r in rows:
+        if r.attempt == latest[r.incident_id] and any(ref in known for ref in (r.payload or {}).get("historical_refs", [])):
+            out[r.incident_id] = True
+    return out
+
+
+def _top_root_cause(db: Session, inc_id: str):
+    analysis = db.scalar(select(IncidentAnalysis).where(IncidentAnalysis.incident_id == inc_id)
+                         .order_by(IncidentAnalysis.created_at.desc()))
+    if not analysis:
+        return None
+    rc = db.scalar(select(RootCause).where(RootCause.analysis_id == analysis.id)
+                   .order_by(RootCause.confidence.desc()))
+    return rc.cause_key if rc else None
+
+
+def _pct(n, d):
+    return round(100 * n / d) if d else None
+
+
+def agent_impact(db: Session) -> dict:
+    now = datetime.now(timezone.utc)
+    incs = db.scalars(select(Incident)).all()
+    by_id = {i.id: i for i in incs}
+    hist = db.scalars(select(HistoricalResolution).where(HistoricalResolution.is_active.is_(True))).all()
+    pms = db.scalars(select(Postmortem)).all()
+    pm_by_inc = {p.incident_id: p for p in pms}
+    actions = db.scalars(select(RemediationAction)).all()
+    executed: dict[str, list[RemediationAction]] = defaultdict(list)
+    for a in actions:
+        if a.executed_at:
+            executed[a.incident_id].append(a)
+
+    # 1. Memory match rate: incidents whose recommendations cited a real past incident.
+    matches = memory_matches(db, incs)
+    matched = sum(1 for v in matches.values() if v)
+
+    # 2. Before vs now: past (pre-ResolveIQ) verified recovery time for the same root cause
+    #    versus the recovery time the engineer recorded in this incident's successful post-mortem.
+    baseline: dict[str, list[float]] = defaultdict(list)
+    for h in hist:
+        if h.source == "seed" and h.recovery_time_minutes is not None and h.outcome_status in (
+                "VERIFIED_SUCCESS", "VERIFIED_FAILURE"):
+            baseline[h.root_cause_key].append(h.recovery_time_minutes)
+    compared = []
+    for p in pms:
+        inc = by_id.get(p.incident_id)
+        past = baseline.get(p.actual_root_cause_key)
+        if not inc or not p.success or not past or p.recovery_time_minutes is None:
+            continue
+        before = sum(past) / len(past)
+        compared.append({"reference": inc.reference, "category": inc.category or "Unclassified",
+                         "before": before, "now": p.recovery_time_minutes})
+    by_cat: dict[str, list[dict]] = defaultdict(list)
+    for c in compared:
+        by_cat[c["category"]].append(c)
+    before_avg = sum(c["before"] for c in compared) / len(compared) if compared else None
+    now_avg = sum(c["now"] for c in compared) / len(compared) if compared else None
+    saved = sum(max(0.0, c["before"] - c["now"]) for c in compared)
+
+    # 3. Failed fixes avoided: for incidents where a fix was executed, fixes that memory already
+    #    knew had FAILED for the same root cause (recorded before this incident) and were not repeated.
+    failed_by_cause: dict[str, list[HistoricalResolution]] = defaultdict(list)
+    for h in hist:
+        if h.outcome_status == "VERIFIED_FAILURE":
+            failed_by_cause[h.root_cause_key].append(h)
+    avoided, avoided_examples = 0, []
+    for inc_id, acts in executed.items():
+        inc = by_id.get(inc_id)
+        cause = (pm_by_inc[inc_id].actual_root_cause_key if inc_id in pm_by_inc else _top_root_cause(db, inc_id))
+        if not inc or not cause:
+            continue
+        used = {a.action_key for a in acts}
+        known_bad = {h.action_key: h.incident_ref for h in failed_by_cause.get(cause, [])
+                     if h.source_incident_id != inc_id and _utc(h.created_at) <= _utc(inc.created_at)}
+        for action, ref in known_bad.items():
+            if action not in used:
+                avoided += 1
+                if len(avoided_examples) < 3:
+                    avoided_examples.append({"incident": inc.reference, "action_key": action, "failed_in": ref})
+
+    # 4. First-fix success: resolved incidents fixed by the first executed remediation.
+    resolved = [i for i in incs if i.status == "RESOLVED"]
+    first_fix = sum(1 for i in resolved if len(executed.get(i.id, [])) == 1)
+
+    # 5. Root-cause accuracy: the engineer's confirmed root cause equals Agent 1's top hypothesis.
+    judged = [(p, _top_root_cause(db, p.incident_id)) for p in pms]
+    judged = [(p, top) for p, top in judged if top]
+    correct = sum(1 for p, top in judged if p.actual_root_cause_key == top)
+
+    # 6. SLA, by priority (Critical = P1 ... Low = P4).
+    def minutes_to_resolve(i):
+        p = pm_by_inc.get(i.id)
+        if p and p.recovery_time_minutes is not None:
+            return p.recovery_time_minutes
+        if i.resolved_at and i.created_at:
+            return (_utc(i.resolved_at) - _utc(i.created_at)).total_seconds() / 60
+        return None
+    breached = 0
+    timed = 0
+    for i in resolved:
+        m = minutes_to_resolve(i)
+        if m is None:
+            continue
+        timed += 1
+        breached += m > SLA_MINUTES.get(PRIORITY.get(i.severity, "P4"), SLA_MINUTES["P4"])
+    open_past_sla = sum(
+        1 for i in incs if i.status not in ("RESOLVED", "ESCALATED") and i.created_at
+        and (now - _utc(i.created_at)).total_seconds() / 60 > SLA_MINUTES.get(PRIORITY.get(i.severity, "P4"), 4320))
+    priorities = Counter(PRIORITY.get(i.severity) for i in incs if PRIORITY.get(i.severity))
+
+    rnd = lambda x: round(x, 1) if x is not None else None
+    return {
+        "speed": {
+            "before_minutes": rnd(before_avg), "now_minutes": rnd(now_avg),
+            "faster_percent": (round(100 * (before_avg - now_avg) / before_avg)
+                               if before_avg and now_avg is not None else None),
+            "incidents_compared": len(compared),
+            "time_saved_minutes": rnd(saved),
+            "cost_per_minute_inr": settings.cost_per_minute_inr,
+            "cost_saved_inr": round(saved * settings.cost_per_minute_inr),
+            "by_category": [{"category": k, "before_minutes": rnd(sum(c["before"] for c in v) / len(v)),
+                             "now_minutes": rnd(sum(c["now"] for c in v) / len(v)), "incidents": len(v)}
+                            for k, v in sorted(by_cat.items())],
+        },
+        "sla": {"targets_minutes": SLA_MINUTES, "resolved_with_time": timed, "breached": breached,
+                "breach_percent": _pct(breached, timed), "open_past_sla": open_past_sla},
+        "intelligence": {
+            "memory_match": {"matched": matched, "analysed": len(matches), "percent": _pct(matched, len(matches))},
+            "failed_fixes_avoided": {"count": avoided, "examples": avoided_examples},
+            "first_fix_success": {"first_fix": first_fix, "resolved": len(resolved),
+                                  "percent": _pct(first_fix, len(resolved))},
+            "root_cause_accuracy": {"correct": correct, "postmortems": len(judged), "percent": _pct(correct, len(judged))},
+        },
+        "priorities": [{"priority": p, "label": s, "count": priorities.get(p, 0), "sla_minutes": SLA_MINUTES[p]}
+                       for s, p in PRIORITY.items()],
+        "simulated": True,
+    }

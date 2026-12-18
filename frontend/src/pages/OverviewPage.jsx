@@ -1,4 +1,4 @@
-import { Activity, Bot, Brain, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
+import { Activity, Bot, Brain, Gauge, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { CategoryBarChart, OutcomeBreakdown } from '../components/charts'
@@ -10,15 +10,16 @@ import { fmtPct, useApi } from '../lib/useApi'
 
 export default function OverviewPage() {
   const { data, error, loading, reload } = useApi(async () => {
-    const [overview, categories, services, memory] = await Promise.all([
+    const [overview, categories, services, memory, impact] = await Promise.all([
       api.overview(), api.categories(), api.serviceHealth(), api.memoryStats(),
+      Promise.resolve().then(api.impact).catch(() => null), // optional: the rest of the dashboard still loads without it
     ])
-    return { overview, categories, services, memory }
+    return { overview, categories, services, memory, impact }
   }, [])
 
   if (loading && !data) return <Loading label="Loading dashboard…" />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
-  const { overview: o, categories, services, memory } = data
+  const { overview: o, categories, services, memory, impact } = data
   const pending = o.pending_incidents ?? (o.open_incidents + o.escalated_incidents)
 
   return (
@@ -51,6 +52,8 @@ export default function OverviewPage() {
           note="From verified outcomes in memory" />
       </div>
 
+      {impact && <AgentImpact m={impact} />}
+
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card title="Incidents by category" icon={Activity} className="lg:col-span-2">
           {categories.length ? <CategoryBarChart data={categories} /> : <Empty title="No incidents yet">Report an incident or run a demo scenario.</Empty>}
@@ -74,7 +77,7 @@ export default function OverviewPage() {
           {o.total_incidents > o.recent_incidents.length && (
             <p className="px-3 pb-1 text-xs text-ink-3">Latest {o.recent_incidents.length} of {o.total_incidents}</p>
           )}
-          {o.recent_incidents.length ? <IncidentTable incidents={o.recent_incidents} compact /> : <Empty title="No incidents yet" />}
+          {o.recent_incidents.length ? <IncidentTable incidents={o.recent_incidents} compact showMemory /> : <Empty title="No incidents yet" />}
         </Card>
         <Card title="Service health" icon={HeartPulse}>
           {services.length ? (
@@ -150,4 +153,130 @@ function pendingNote(o) {
 
 function fmtMinutes(m) {
   return m >= 10 ? Math.round(m) : Number(m.toFixed(1))
+}
+
+
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
+const pct = (v) => (v == null ? '-' : `${v}%`)
+const min1 = (m) => Number(Number(m).toFixed(1))
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+// "Agent impact": proof the agents helped. Every number comes from GET /api/dashboard/impact,
+// which calculates it from stored incidents, post-mortems and memory (no hard-coded values).
+function AgentImpact({ m }) {
+  const { speed: s, sla, intelligence: i } = m
+  const compared = s.incidents_compared
+  const sampleNote = compared ? `based on ${plural(compared, 'resolved incident')} with a post-mortem` : 'needs a successful post-mortem'
+  const avoidedEx = i.failed_fixes_avoided.examples[0]
+  return (
+    <section aria-labelledby="impact-title" className="mt-6 rounded-2xl border border-accent/40 bg-accent/5 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="impact-title" className="flex items-center gap-2 text-lg font-semibold"><Gauge className="h-5 w-5 text-accent" aria-hidden />Agent impact</h2>
+          <p className="mt-1 text-sm text-ink-2">Proof the agents helped: faster resolution, fewer repeated mistakes. Calculated from your incidents, post-mortems and memory.</p>
+        </div>
+        <Badge tone="warning">Simulated demo data</Badge>
+      </div>
+
+      <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Speed and business impact</h3>
+      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <OverviewCard label="Time to resolve: before → now"
+          value={compared ? `${min1(s.before_minutes)} → ${min1(s.now_minutes)}` : '-'} unit={compared ? 'min' : null}
+          sub={compared ? <><b className="text-good">{s.faster_percent}% faster</b> than similar past incidents</> : 'no comparison yet'}
+          note={`Past: verified history, same root cause · Now: post-mortem time · ${sampleNote}`} />
+        <OverviewCard label="Time saved by agents" tone={compared ? 'good' : 'default'}
+          value={compared ? min1(s.time_saved_minutes) : '-'} unit={compared ? 'min' : null}
+          sub={compared ? `across ${plural(compared, 'resolved incident')}` : 'resolve an incident and submit its post-mortem'}
+          note="Sum of (past time − current time)" />
+        <OverviewCard label="Estimated cost saved" tone={compared ? 'good' : 'default'}
+          value={compared ? inr.format(s.cost_saved_inr) : '-'}
+          sub={`at ${inr.format(s.cost_per_minute_inr)} per minute of downtime`}
+          note="Estimate · set COST_PER_MINUTE_INR to change the rate" />
+        <OverviewCard label="SLA breaches" tone={sla.breach_percent ? 'critical' : sla.resolved_with_time ? 'good' : 'default'}
+          value={pct(sla.breach_percent)}
+          sub={sla.resolved_with_time ? `${sla.breached} of ${sla.resolved_with_time} resolved incidents were late` : 'nothing resolved yet'}
+          note={<>{sla.open_past_sla ? <span className="text-critical">{plural(sla.open_past_sla, 'open incident')} past SLA · </span> : null}P1 60 min · P2 4 h · P3 1 day · P4 3 days</>} />
+      </div>
+
+      <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Agent intelligence</h3>
+      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <OverviewCard label="Memory match rate" tone="accent" value={pct(i.memory_match.percent)}
+          sub={`${i.memory_match.matched} of ${i.memory_match.analysed} incidents matched a past incident`}
+          note="Recommendations cited a real past incident from memory" />
+        <OverviewCard label="Failed fixes avoided" tone="accent" value={i.failed_fixes_avoided.count}
+          sub="fixes that failed before for the same root cause, not repeated"
+          note={avoidedEx ? `e.g. ${avoidedEx.action_key.replaceAll('_', ' ')} failed in ${avoidedEx.failed_in}` : 'Counted once a fix has been executed'} />
+        <OverviewCard label="First-fix success" tone="accent" value={pct(i.first_fix_success.percent)}
+          sub={`${i.first_fix_success.first_fix} of ${i.first_fix_success.resolved} resolved on the first fix`}
+          note="No trial and error" />
+        <OverviewCard label="Root-cause accuracy" tone="accent" value={pct(i.root_cause_accuracy.percent)}
+          sub={`${i.root_cause_accuracy.correct} of ${i.root_cause_accuracy.postmortems} post-mortems confirmed Agent 1’s root cause`}
+          note="Engineer’s actual cause vs agent’s top cause" />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-line bg-surface-1 p-4">
+          <h3 className="text-sm font-semibold">Time to resolve: before vs now</h3>
+          <div className="mt-2 flex gap-4 text-xs text-ink-2">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-ink-3" />Past similar incidents</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent" />With ResolveIQ</span>
+          </div>
+          {s.by_category.length ? <BeforeNowBars rows={s.by_category} /> : (
+            <p className="mt-4 text-sm text-ink-3">Appears after an incident is resolved and its post-mortem is submitted.</p>
+          )}
+        </div>
+        <div className="rounded-xl border border-line bg-surface-1 p-4">
+          <h3 className="text-sm font-semibold">Incidents by priority</h3>
+          <PriorityBars rows={m.priorities} />
+          <p className="mt-3 text-xs text-ink-3">SLA targets: P1 60 min · P2 4 h · P3 1 day · P4 3 days</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function BeforeNowBars({ rows }) {
+  const max = Math.max(...rows.map((r) => Math.max(r.before_minutes, r.now_minutes)), 1)
+  return (
+    <ul className="mt-4 space-y-4" aria-label="Time to resolve before and now, by category">
+      {rows.map((r) => (
+        <li key={r.category} className="grid grid-cols-[110px_1fr] items-center gap-3"
+          title={`${r.category}: ${r.before_minutes} min before, ${r.now_minutes} min now (${plural(r.incidents, 'incident')})`}>
+          <span className="truncate text-sm text-ink-2">{r.category}</span>
+          <div className="space-y-1">
+            <Bar value={r.before_minutes} max={max} className="bg-ink-3" text={`${r.before_minutes} min`} />
+            <Bar value={r.now_minutes} max={max} className="bg-accent" text={`${r.now_minutes} min`} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Bar({ value, max, className, text }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className={`h-2.5 rounded-r ${className}`} style={{ width: `${Math.max(2, (value / max) * 85)}%` }} />
+      <span className="whitespace-nowrap text-xs tabular-nums text-ink-2">{text}</span>
+    </div>
+  )
+}
+
+const PRIORITY_COLOR = { P1: 'bg-critical', P2: 'bg-serious', P3: 'bg-warning', P4: 'bg-ink-3' }
+
+function PriorityBars({ rows }) {
+  const max = Math.max(...rows.map((r) => r.count), 1)
+  return (
+    <ul className="mt-4 space-y-3" aria-label="Incidents by priority">
+      {rows.map((r) => (
+        <li key={r.priority} className="grid grid-cols-[110px_1fr_28px] items-center gap-3 text-sm">
+          <span className="text-ink-2">{r.priority} · {r.label}</span>
+          <div className="h-3 rounded bg-surface-2">
+            {r.count > 0 && <div className={`h-3 rounded-r ${PRIORITY_COLOR[r.priority]}`} style={{ width: `${(r.count / max) * 100}%` }} />}
+          </div>
+          <span className="text-right tabular-nums">{r.count}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }

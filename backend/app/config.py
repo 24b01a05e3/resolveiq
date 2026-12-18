@@ -46,6 +46,8 @@ class Settings:
     # Queue retains on the Hindsight server: its worker waits out LLM rate limits
     # (e.g. free-tier tokens-per-minute) instead of failing the request.
     hindsight_retain_async: bool = field(default_factory=lambda: _bool("HINDSIGHT_RETAIN_ASYNC", True))
+    # Used only for the dashboard's "estimated cost saved" figure (rupees per minute of downtime).
+    cost_per_minute_inr: float = field(default_factory=lambda: float(os.getenv("COST_PER_MINUTE_INR", "5000")))
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_BYTES", "2000000")))
     seed_on_startup: bool = field(default_factory=lambda: _bool("SEED_ON_STARTUP", True))
     max_correction_retries: int = 2

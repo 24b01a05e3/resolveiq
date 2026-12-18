@@ -169,6 +169,12 @@ def overview(db: Session = Depends(get_db)):
     return reporting.dashboard_overview(db)
 
 
+@dashboard_router.get("/impact")
+def dashboard_impact(db: Session = Depends(get_db)):
+    """Read-only 'Agent impact' metrics, calculated from stored incidents, post-mortems and memory."""
+    return reporting.agent_impact(db)
+
+
 @dashboard_router.get("/categories")
 def categories(db: Session = Depends(get_db)):
     return reporting.categories(db)
