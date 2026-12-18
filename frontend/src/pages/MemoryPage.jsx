@@ -88,6 +88,7 @@ export default function MemoryPage() {
           <Button variant="secondary" icon={RefreshCw} onClick={() => reload()}>Refresh</Button>
           <Button variant="secondary" icon={Database} loading={rebuild?.busy} onClick={doRebuild}>Rebuild vector index</Button>
         </>} />
+      {rebuild?.busy && <div className="mb-4"><Badge tone="info">Re-indexing every record. With Hindsight this calls an LLM per record and can take a few minutes; keep this page open.</Badge></div>}
       {rebuild?.result && <div className="mb-4"><Badge tone="good">Rebuilt {rebuild.result.rebuilt}/{rebuild.result.total} records into the {rebuild.result.backend} index</Badge></div>}
       {rebuild?.error && <div className="mb-4"><ErrorState message={rebuild.error} /></div>}
 

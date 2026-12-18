@@ -27,8 +27,8 @@ class FakeHindsight:
             async def delete_document(self, bank_id, document_id):
                 fake.calls.append(("delete", document_id)); fake.docs.pop(document_id, None)
 
-            async def list_documents(self, bank_id, limit=None):
-                return NS(total=len(fake.docs))
+            async def list_documents(self, bank_id, limit=None, cursor=None):
+                return NS(total=len(fake.docs), items=[NS(id=d) for d in fake.docs], next_cursor=None)
 
         class Banks:
             async def delete_bank(self, bank_id):
@@ -43,7 +43,8 @@ class FakeHindsight:
     async def acreate_bank(self, bank_id, mission=None):
         self.calls.append(("create_bank", bank_id))
 
-    async def aretain(self, bank_id, content, document_id, update_mode, context, metadata, tags):
+    async def aretain(self, bank_id, content, document_id, update_mode, context, metadata, tags, **kw):
+        self.retain_kwargs = kw
         assert update_mode == "replace"
         self.calls.append(("retain", document_id, tuple(tags)))
         self.docs[document_id] = (content, metadata, tags)
@@ -153,3 +154,28 @@ def test_switching_to_hindsight_reindexes_existing_records(env, db):
     assert out["historical_added"] == 0 and out["index_synced"] is True
     assert memory.vector.count() == 11
     assert seed(db, memory)["index_synced"] is False  # already in sync: no second rebuild
+
+
+def test_sync_resends_only_missing_records_without_wiping(env, db):
+    fake = FakeHindsight()
+    memory = MemoryService(HindsightVectorStore("http://fake", "test-bank", client=fake, timeout=5))
+    seed(db, memory)
+    lost = sorted(fake.docs)[:3]
+    for d in lost:  # e.g. retains that failed on a provider quota
+        fake.docs.pop(d)
+    fake.calls.clear()
+    seed(db, memory)
+    assert not any(c[0] == "delete_bank" for c in fake.calls)
+    assert sorted(c[1] for c in fake.calls if c[0] == "retain") == lost
+    assert memory.vector.count() == 11
+
+
+
+def test_queued_retain_lists_stored_documents():
+    from app.memory.hindsight_store import HindsightVectorStore
+    fake = FakeHindsight()
+    store = HindsightVectorStore("http://fake", "bank", client=fake, retain_async=True)
+    store.upsert(["R1"], ["text"], [{"category": "Auth"}])
+    assert fake.retain_kwargs == {"retain_async": True}
+    assert store.existing_ids() == {"R1"}
+    store.close()

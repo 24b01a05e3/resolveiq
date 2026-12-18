@@ -55,8 +55,9 @@ class HindsightVectorStore(VectorStore):
     backend = "hindsight"
 
     def __init__(self, base_url: str, bank_id: str, api_key: Optional[str] = None,
-                 timeout: float = 60.0, client: Any = None):
+                 timeout: float = 60.0, client: Any = None, retain_async: bool = False):
         self.base_url, self.bank_id, self.timeout = base_url, bank_id, timeout
+        self.retain_async = retain_async
         self._loop = _LoopThread()
         if client is None:
             from hindsight_client import Hindsight  # optional dependency
@@ -90,7 +91,22 @@ class HindsightVectorStore(VectorStore):
             self._run(self.client.aretain(
                 bank_id=self.bank_id, content=text, document_id=rid, update_mode="replace",
                 context="A resolved production incident and the verified outcome of the fix that was applied",
-                metadata=_str_meta({"record_id": rid, **meta}), tags=tags))
+                metadata=_str_meta({"record_id": rid, **meta}), tags=tags,
+                **({"retain_async": True} if self.retain_async else {})))
+
+    def existing_ids(self) -> set[str]:
+        """Document ids Hindsight has finished storing (queued or failed retains are not listed)."""
+        ids: set[str] = set()
+        cursor = None
+        while True:
+            kwargs = {"limit": 1000}
+            if cursor:
+                kwargs["cursor"] = cursor
+            resp = self._run(self.client.documents.list_documents(self.bank_id, **kwargs))
+            ids.update(item.id for item in (getattr(resp, "items", None) or []))
+            cursor = getattr(resp, "next_cursor", None)
+            if not cursor:
+                return ids
 
     def query(self, text, k, where=None):
         resp = self._run(self.client.arecall(bank_id=self.bank_id, query=text, max_tokens=4096, budget="mid"))
@@ -144,4 +160,5 @@ class HindsightVectorStore(VectorStore):
 
 def build_hindsight_store() -> HindsightVectorStore:
     return HindsightVectorStore(settings.hindsight_url, settings.hindsight_bank,
-                                settings.hindsight_api_key, settings.hindsight_timeout)
+                                settings.hindsight_api_key, settings.hindsight_timeout,
+                                retain_async=settings.hindsight_retain_async)

@@ -223,7 +223,25 @@ class MemoryService:
         except Exception as exc:
             self._record_degraded(db, f"vector count failed: {exc}")
             return None
-        return self.rebuild_index(db)
+        existing = getattr(self.vector, "existing_ids", None)
+        if existing is None:
+            return self.rebuild_index(db)
+        # Hindsight: send only the records it does not hold yet. A full rebuild would
+        # delete the bank and spend the LLM quota again on records already stored.
+        try:
+            have = existing()
+        except Exception as exc:
+            self._record_degraded(db, f"vector listing failed: {exc}")
+            return None
+        recs = db.scalars(select(HistoricalResolution).where(HistoricalResolution.is_active.is_(True))).all()
+        missing = [r for r in recs if r.id not in have]
+        ok = sum(1 for r in missing if self.index_record(db, r))
+        if ok == len(missing) and not vs_module.last_fallback_reason:
+            self.degraded_reason = None
+        db.add(SystemEvent(component="vector_memory", level="INFO",
+                           message=f"vector index sync: sent {ok}/{len(missing)} missing records"))
+        db.flush()
+        return {"synced": ok, "missing": len(missing), "backend": self.vector.backend}
 
     # ------------------------------------------------------------------ read
     def retrieve(self, db: Session, q: MemoryQuery) -> MemoryOutput:

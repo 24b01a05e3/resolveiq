@@ -43,6 +43,9 @@ class Settings:
     hindsight_bank: str = field(default_factory=lambda: os.getenv("HINDSIGHT_BANK", "resolveiq-incidents"))
     hindsight_timeout: float = field(default_factory=lambda: float(os.getenv("HINDSIGHT_TIMEOUT", "60")))
     hindsight_reflect: bool = field(default_factory=lambda: _bool("HINDSIGHT_REFLECT", True))
+    # Queue retains on the Hindsight server: its worker waits out LLM rate limits
+    # (e.g. free-tier tokens-per-minute) instead of failing the request.
+    hindsight_retain_async: bool = field(default_factory=lambda: _bool("HINDSIGHT_RETAIN_ASYNC", True))
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_BYTES", "2000000")))
     seed_on_startup: bool = field(default_factory=lambda: _bool("SEED_ON_STARTUP", True))
     max_correction_retries: int = 2
