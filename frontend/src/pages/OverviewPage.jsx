@@ -33,7 +33,7 @@ export default function OverviewPage() {
         </>}
       />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <OverviewCard label="Total incidents" value={o.total_incidents} sub="reported so far"
           note="Every incident ever reported" />
         <OverviewCard label="Resolved" value={o.resolved_incidents} sub="fixed and verified" tone="good"
@@ -180,7 +180,7 @@ function AgentImpact({ m }) {
       <span className="mt-3 inline-block rounded-md border border-[#5a4410] px-2 py-1 text-xs text-warning">Calculated from simulated demo data</span>
 
       <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Speed and business impact</h3>
-      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <OverviewCard label="Time to resolve: before → now"
           value={compared ? `${Math.round(s.before_minutes)} → ${Math.round(s.now_minutes)}` : '-'} unit={compared ? 'min' : null}
           sub={compared ? <><b className="text-good">{s.faster_percent}% faster</b> than similar past incidents</> : 'no comparison yet'}
@@ -200,7 +200,7 @@ function AgentImpact({ m }) {
       </div>
 
       <h3 className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Agent intelligence</h3>
-      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <OverviewCard label="Memory match rate" tone="accent" value={pct(i.memory_match.percent)}
           sub={`${i.memory_match.matched} of ${i.memory_match.analysed} incidents matched a past incident`}
           note="Agent 2 found similar verified history" />
