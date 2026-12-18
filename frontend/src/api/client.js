@@ -20,6 +20,7 @@ export const api = {
   // system & dashboard
   health: () => get('/health'),
   overview: () => get('/dashboard/overview'),
+  impact: () => get('/dashboard/impact'),
   categories: () => get('/dashboard/categories'),
   serviceHealth: () => get('/dashboard/service-health'),
 

@@ -46,6 +46,38 @@ describe('Overview dashboard', () => {
     expect(screen.getByText('View all 14')).toBeInTheDocument()
   })
 
+  it('shows the Agent impact section calculated by the backend', async () => {
+    api.impact.mockResolvedValue({
+      speed: { before_minutes: 56.5, now_minutes: 12, faster_percent: 79, incidents_compared: 1, time_saved_minutes: 44.5,
+        cost_per_minute_inr: 5000, cost_saved_inr: 222500,
+        by_category: [{ category: 'Database', before_minutes: 56.5, now_minutes: 12, incidents: 1 }] },
+      sla: { breach_percent: 0, breached: 0, resolved_with_time: 1, open_past_sla: 2 },
+      intelligence: {
+        memory_match: { matched: 5, analysed: 6, percent: 83 },
+        failed_fixes_avoided: { count: 4, examples: [{ incident: 'INC-1001', action_key: 'restart_app_service', failed_in: 'INC-101' }] },
+        first_fix_success: { first_fix: 1, resolved: 1, percent: 100 },
+        root_cause_accuracy: { correct: 1, postmortems: 1, percent: 100 },
+      },
+      priorities: [{ priority: 'P1', label: 'Critical', count: 3 }, { priority: 'P2', label: 'High', count: 1 },
+        { priority: 'P3', label: 'Medium', count: 0 }, { priority: 'P4', label: 'Low', count: 0 }],
+    })
+    renderAt(<OverviewPage />)
+    expect(await screen.findByText('Agent impact')).toBeInTheDocument()
+    expect(screen.getByText(/57 → 12/)).toBeInTheDocument()
+    expect(screen.getByText('79% faster')).toBeInTheDocument()
+    expect(screen.getByText('₹2,22,500')).toBeInTheDocument()
+    expect(screen.getByText('5 of 6 incidents matched a past incident')).toBeInTheDocument()
+    expect(screen.getByText('e.g. “Restart app service” failed in INC-101')).toBeInTheDocument()
+    expect(screen.getByText('2 open incidents are past SLA')).toBeInTheDocument()
+  })
+
+  it('still loads the dashboard when the impact endpoint fails', async () => {
+    api.impact.mockRejectedValue(new Error('404'))
+    renderAt(<OverviewPage />)
+    expect(await screen.findByText('Total incidents')).toBeInTheDocument()
+    expect(screen.queryByText('Agent impact')).not.toBeInTheDocument()
+  })
+
   it('shows an error with a retry button when the backend is down', async () => {
     api.overview.mockRejectedValue(new Error('Network Error'))
     renderAt(<OverviewPage />)

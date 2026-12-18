@@ -43,7 +43,7 @@ Screenshots use the built-in **simulated** demo scenarios.
 | React / Vite / Tailwind dashboard (overview, submission, analysis, agent activity, memory, recommendations, validation, remediation, post-mortem) | ✅ Implemented + tested |
 | Authentication / RBAC | ❌ Not implemented (MVP; do not expose publicly) |
 
-**Tests:** backend `63 passed` (`pytest -q`, Mock LLM, no network); frontend `20 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
+**Tests:** backend `64 passed` (`pytest -q`, Mock LLM, no network); frontend `22 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
 
 ---
 
@@ -193,6 +193,22 @@ erDiagram
 
 ---
 
+## Agent impact metrics (Overview page)
+
+The Overview shows an **Agent impact** section that proves whether the agents helped. Every number is calculated by `GET /api/dashboard/impact` from stored data; nothing is hard-coded. It only reads data and never changes the workflow or memory.
+
+| Metric | How it is calculated |
+|---|---|
+| Time to resolve, before → now | Before: average recovery time of verified past (seed) incidents with the same root cause. Now: recovery time in the incident's successful post-mortem. |
+| Time saved / estimated cost saved | Sum of (before − now) over those incidents; cost = minutes saved × `COST_PER_MINUTE_INR` (default ₹5,000, an estimate). |
+| SLA breaches | Resolved incidents slower than their priority's SLA (Critical = P1 60 min, High = P2 4 h, Medium = P3 1 day, Low = P4 3 days), plus open incidents already past SLA. |
+| Memory match rate | Incidents whose validated recommendations cite a real past incident from memory. |
+| Failed fixes avoided | For incidents where a fix was executed: fixes that memory already recorded as **failed** for the same root cause, and that were not repeated. |
+| First-fix success | Resolved incidents fixed by the first executed remediation. |
+| Root-cause accuracy | Post-mortems whose confirmed root cause equals Agent 1's top hypothesis. |
+
+All values come from **simulated** demo data; the comparison metrics appear once incidents are resolved and their post-mortems submitted.
+
 ## REST API (summary; full schema at `/docs`)
 
 | Area | Endpoints |
@@ -203,7 +219,7 @@ erDiagram
 | Post-mortem | `POST/GET /api/incidents/{id}/postmortem` |
 | Memory | `GET /api/memory/similar/{id}`, `GET /api/memory/resolutions`, `PATCH /api/memory/resolutions/{rid}`, `GET /api/memory/resolutions/{rid}/history`, `GET /api/memory/stats`, `POST /api/memory/rebuild` |
 | Agents | `GET /api/agents/executions`, `GET /api/agents/workflow/{id}`, `GET /api/agents/provider` |
-| Dashboard | `GET /api/dashboard/overview`, `/categories`, `/service-health`; `GET /api/health` |
+| Dashboard | `GET /api/dashboard/overview`, `/impact`, `/categories`, `/service-health`; `GET /api/health` |
 
 ---
 

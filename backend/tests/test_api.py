@@ -84,3 +84,45 @@ def test_overview_explains_pending_and_caps_recent(client):
     assert ov["pending_incidents"] == 8 and ov["pending_breakdown"]["awaiting_approval"] == 8
     assert ov["critical_pending"] <= ov["critical_incidents"]
     assert ov["verified_successes"] <= ov["verified_outcomes"]
+
+
+def test_agent_impact_metrics_from_a_resolved_incident(client):
+    empty = client.get("/api/dashboard/impact").json()
+    assert empty["speed"]["incidents_compared"] == 0 and empty["intelligence"]["memory_match"]["percent"] is None
+    rep = client.post("/api/incidents/demo/payment_api_degradation").json()
+    iid = rep["incident"]["id"]
+    a = client.post(f"/api/incidents/{iid}/remediation/approve",
+                    json={"recommendation_id": "REC-RB-DB-001", "approver": "alice.sre"}).json()
+    client.post(f"/api/remediation/{a['id']}/execute")
+    assert client.post(f"/api/remediation/{a['id']}/verify").json()["status"] == "VERIFIED_SUCCESS"
+    assert client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS).status_code == 201
+    client.post("/api/incidents/demo/high_cpu")  # second, unresolved incident
+
+    m = client.get("/api/dashboard/impact").json()
+    sp, intel = m["speed"], m["intelligence"]
+    # Seed history for pool exhaustion: INC-101 (95 min, failed) and INC-102 (18 min, success) -> 56.5 before.
+    assert sp["incidents_compared"] == 1 and sp["before_minutes"] == 56.5 and sp["now_minutes"] == 12
+    assert sp["time_saved_minutes"] == 44.5 and sp["faster_percent"] == 79
+    assert sp["cost_saved_inr"] == round(44.5 * sp["cost_per_minute_inr"])
+    assert sp["by_category"][0]["category"] == "Database"
+    assert intel["memory_match"] == {"matched": 2, "analysed": 2, "percent": 100}
+    # restart_app_service failed in INC-101 for this root cause and was not repeated.
+    assert intel["failed_fixes_avoided"]["count"] == 1
+    assert intel["failed_fixes_avoided"]["examples"][0]["failed_in"] == "INC-101"
+    assert intel["first_fix_success"] == {"first_fix": 1, "resolved": 1, "percent": 100}
+    assert intel["root_cause_accuracy"] == {"correct": 1, "postmortems": 1, "percent": 100}
+    assert m["sla"]["breached"] == 0 and m["sla"]["breach_percent"] == 0
+    assert {p["priority"]: p["count"] for p in m["priorities"]}["P1"] >= 1
+    ov = client.get("/api/dashboard/overview").json()
+    assert all(r["memory_matched"] is True for r in ov["recent_incidents"])
+
+
+def test_avg_time_to_resolve_uses_postmortem_recovery_time(client):
+    rep = client.post("/api/incidents/demo/payment_api_degradation").json()
+    iid = rep["incident"]["id"]
+    a = client.post(f"/api/incidents/{iid}/remediation/approve",
+                    json={"recommendation_id": "REC-RB-DB-001", "approver": "alice.sre"}).json()
+    client.post(f"/api/remediation/{a['id']}/execute")
+    client.post(f"/api/remediation/{a['id']}/verify")
+    client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS)
+    assert client.get("/api/dashboard/overview").json()["avg_resolution_minutes"] == 12
