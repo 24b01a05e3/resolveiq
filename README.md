@@ -8,6 +8,23 @@ ResolveIQ analyses a production incident from its logs and metrics. It looks up 
 
 ---
 
+## Demo video and screenshots
+
+**Demo video (2–3 min):** _add your link here, e.g. an unlisted YouTube or Google Drive link_
+**Landing page:** https://24b01a05e3.github.io/resolveiq/
+
+| Operations overview | Ranked, explained recommendations |
+|---|---|
+| ![Operations overview](docs/screenshots/overview.png) | ![Recommendations](docs/screenshots/recommendations.png) |
+| **Agent 4 rejects an unsupported fix, then approves the correction** | **Historical memory: verified outcomes only** |
+| ![Validation](docs/screenshots/validation.png) | ![Historical memory](docs/screenshots/memory.png) |
+
+![Agent activity](docs/screenshots/agents.png)
+
+Screenshots use the built-in **simulated** demo scenarios.
+
+---
+
 ## Status: what's in this check-in
 
 | Area | Status |
@@ -16,7 +33,7 @@ ResolveIQ analyses a production incident from its logs and metrics. It looks up 
 | Provider-independent LLM layer: **Mock** (default), **Anthropic Claude**, **Ollama** | ✅ Implemented (Mock tested; Claude/Ollama untested here: no key or server in CI) |
 | Agent 1: Incident Analysis | ✅ Implemented + tested |
 | Agent 2: Memory & Continuous Learning (**Hindsight** agent memory + SQLite outcome ledger) | ✅ Implemented + tested |
-| **Hindsight memory**: retain resolved incidents, recall similar ones, reflect on what worked | ✅ Implemented + tested with a fake server (see below) |
+| **Hindsight memory**: retain resolved incidents, recall similar ones, reflect on what worked | ✅ Implemented + tested (unit tests with a fake server, and a live local run with Hindsight + Gemini) |
 | Agent 3: Solution Recommendation (runbook-only, transparent ranking) | ✅ Implemented + tested |
 | Agent 4: Validation & Safety (deterministic checks, LLM advisory only) | ✅ Implemented + tested |
 | Orchestrator (state machine, max 2 correction retries, escalation, audit) | ✅ Implemented + tested |
@@ -26,7 +43,7 @@ ResolveIQ analyses a production incident from its logs and metrics. It looks up 
 | React / Vite / Tailwind dashboard (overview, submission, analysis, agent activity, memory, recommendations, validation, remediation, post-mortem) | ✅ Implemented + tested |
 | Authentication / RBAC | ❌ Not implemented (MVP; do not expose publicly) |
 
-**Tests:** backend `59 passed` (`pytest -q`, Mock LLM, no network); frontend `19 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
+**Tests:** backend `63 passed` (`pytest -q`, Mock LLM, no network); frontend `20 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
 
 ---
 
@@ -97,7 +114,9 @@ Without Docker (Python 3.11+): `pip install hindsight-api`, set the same `HINDSI
 
 Then start the ResolveIQ backend. On first start it stores the 11 seed incidents in Hindsight (this takes a little while the first time). The sidebar should show **Memory: Hindsight · resolveiq-incidents**. If you switch an existing database to Hindsight, ResolveIQ re-indexes it automatically on startup.
 
-*Tested:* the integration has unit tests against an in-memory fake Hindsight server (retain/recall/reflect/delete, post-mortem learning, reflection failure, fallback when the server is down, re-indexing). A live run against a real Hindsight server was not possible in the build environment because its network blocks the model downloads Hindsight needs; run it once locally before the demo.
+*Tested:* the integration has unit tests against an in-memory fake Hindsight server (retain/recall/reflect/delete, post-mortem learning, reflection failure, fallback when the server is down, re-indexing). It has also been run live on a local machine (Hindsight in Docker with a free Gemini API key): all 13 memory records (11 seed + 2 from post-mortems) were indexed and recalled, and the Historical memory page reports the index as healthy (13/13).
+
+*Free-tier note:* Gemini's free tier allows about 20 requests a day per project, so the first indexing can take a few days. ResolveIQ queues saves and, on each restart, sends only the records Hindsight is missing (no bank wipe). Avoid **Rebuild vector index** on a free key: it resets the bank and re-sends every record. While records are still queued, retrieval falls back to the local index or structured SQLite search, and the UI says so.
 
 ### Optional: real LLMs and semantic embeddings
 * Claude: set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `backend/.env` (default model `claude-opus-5-5`).
