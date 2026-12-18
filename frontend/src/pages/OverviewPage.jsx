@@ -46,7 +46,7 @@ export default function OverviewPage() {
           value={o.avg_resolution_minutes == null ? '-' : fmtMinutes(o.avg_resolution_minutes)}
           unit={o.avg_resolution_minutes == null ? null : 'min'}
           sub={o.avg_resolution_minutes == null ? 'nothing resolved yet' : 'from report to verified fix'}
-          note="Simulated recovery time" />
+          note="Recovery time recorded in post-mortems" />
         <OverviewCard label="Fix success rate" value={fmtPct(o.verified_success_rate)} tone="accent"
           sub={o.verified_outcomes ? `${o.verified_successes} of ${o.verified_outcomes} verified fixes worked` : 'no verified fixes yet'}
           note="From verified outcomes in memory" />

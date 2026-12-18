@@ -107,8 +107,12 @@ def dashboard_overview(db: Session) -> dict:
     open_states = {"RECEIVED", "ANALYZING", "MEMORY_RETRIEVAL", "RECOMMENDING", "VALIDATING",
                    "AWAITING_APPROVAL", "EXECUTING_SIMULATION", "VERIFYING", "FAILED"}
     resolved = [i for i in incs if i.status == "RESOLVED"]
-    durations = [(i.resolved_at - i.created_at).total_seconds() / 60 for i in resolved
-                 if i.resolved_at and i.created_at]
+    # Prefer the engineer-recorded recovery time from the post-mortem; clock time from report to
+    # resolution also counts hours spent waiting for someone to click Approve.
+    pm_minutes = {p.incident_id: p.recovery_time_minutes for p in db.scalars(select(Postmortem)).all()
+                  if p.recovery_time_minutes is not None}
+    durations = [pm_minutes[i.id] if i.id in pm_minutes else (i.resolved_at - i.created_at).total_seconds() / 60
+                 for i in resolved if i.id in pm_minutes or (i.resolved_at and i.created_at)]
     hist = db.scalars(select(HistoricalResolution).where(HistoricalResolution.is_active.is_(True))).all()
     vs = sum(1 for h in hist if h.outcome_status == "VERIFIED_SUCCESS")
     vf = sum(1 for h in hist if h.outcome_status == "VERIFIED_FAILURE")

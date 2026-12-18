@@ -115,3 +115,14 @@ def test_agent_impact_metrics_from_a_resolved_incident(client):
     assert {p["priority"]: p["count"] for p in m["priorities"]}["P1"] >= 1
     ov = client.get("/api/dashboard/overview").json()
     assert all(r["memory_matched"] is True for r in ov["recent_incidents"])
+
+
+def test_avg_time_to_resolve_uses_postmortem_recovery_time(client):
+    rep = client.post("/api/incidents/demo/payment_api_degradation").json()
+    iid = rep["incident"]["id"]
+    a = client.post(f"/api/incidents/{iid}/remediation/approve",
+                    json={"recommendation_id": "REC-RB-DB-001", "approver": "alice.sre"}).json()
+    client.post(f"/api/remediation/{a['id']}/execute")
+    client.post(f"/api/remediation/{a['id']}/verify")
+    client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS)
+    assert client.get("/api/dashboard/overview").json()["avg_resolution_minutes"] == 12
