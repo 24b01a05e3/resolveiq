@@ -1,4 +1,4 @@
-# My Hindsight-powered incident agent kept recommending the fix that failed
+# Why my agent's Hindsight memory only remembered the happy ending
 
 At 2 a.m., the worst thing an incident tool can do is confidently suggest the exact fix that failed last time. Mine did. The failed fix sat at #2, with the same score as before, as if the failure had never happened.
 
