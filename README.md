@@ -129,6 +129,13 @@ If a configured provider is unavailable, the app runs in Mock mode. **`GET /api/
 
 ## Architecture
 
+![ResolveIQ architecture: four agents, Hindsight memory and SQLite source of truth](docs/screenshots/architecture.png)
+
+Hindsight decides what is *relevant* (recall); SQLite decides what is *true* (the authoritative outcome record). Every post-mortem stores the fix that worked **and** every verified failed attempt, so the next similar incident ranks a failed fix lower and cites where it failed.
+
+<details>
+<summary>Component-level diagram (code modules)</summary>
+
 ```mermaid
 flowchart LR
     UI[Client / Swagger] --> API[FastAPI routers]
@@ -140,7 +147,7 @@ flowchart LR
     A4 -- structured feedback<br/>max 2 retries --> ORCH
     A2 --> MEM[MemoryService]
     MEM --> SQL[(SQLite<br/>source of truth)]
-    MEM --> VEC[(Vector index<br/>Chroma or local)]
+    MEM --> VEC[(Vector index<br/>Hindsight, Chroma or local)]
     A3 --> RB[(Approved runbooks)]
     A4 --> SQL
     A4 --> REG[Simulated action allowlist]
@@ -149,6 +156,8 @@ flowchart LR
     API --> PM[Post-mortem service] --> MEM
     A1 & A3 & A4 -.optional, supplementary.-> LLM[LLM provider<br/>Mock / Claude / Ollama]
 ```
+
+</details>
 
 ### Workflow states
 `RECEIVED → ANALYZING → MEMORY_RETRIEVAL → RECOMMENDING → VALIDATING → (RECOMMENDING on correction) → AWAITING_APPROVAL → EXECUTING_SIMULATION → VERIFYING → RESOLVED / FAILED / ESCALATED`
@@ -168,8 +177,9 @@ The code defines every allowed transition (`app/orchestrator.py: TRANSITIONS`) a
 1. Each verified outcome is stored in SQLite (`historical_resolutions`) and indexed in the vector store.
 2. For a new incident, Agent 2 scores each relevant same-root-cause record and computes `weighted_outcome_score = Σ(±relevance) / (Σ relevance + 1)`. Here +1 is a neutral prior, so more verified evidence means a stronger influence.
 3. Agent 3 maps that score into the `verified_history` ranking factor and lists which incidents (`INC-…`) caused it.
-4. The post-mortem endpoint returns `learning_effect` with the action's score before and after the new record.
-5. Memory survives restarts because SQLite and the vector index persist on disk. `POST /api/memory/rebuild` rebuilds the index from SQLite if the index is lost.
+4. Failed attempts are lessons too: when a post-mortem is submitted, every other fix that health verification proved failed during that incident is stored as its own `VERIFIED_FAILURE` record, so the next similar incident ranks it lower and cites where it failed.
+5. The post-mortem endpoint returns `learning_effect` with the action's score before and after the new record.
+6. Memory survives restarts because SQLite and the vector index persist on disk. `POST /api/memory/rebuild` rebuilds the index from SQLite if the index is lost.
 
 ### Database tables
 `incidents, incident_logs, incident_evidence, incident_analysis, root_causes, historical_resolutions, solution_recommendations, validation_reports, remediation_actions, postmortems, agent_execution_history, runbooks, memory_feedback` + `workflow_transitions, system_events`.
@@ -223,7 +233,7 @@ All values come from **simulated** demo data; the comparison metrics appear once
 
 ---
 
-## Hackathon demo script (Payment API degradation)
+## Demo script (Payment API degradation)
 
 **In the dashboard:** open *Report incident*, click **Run** on *Payment API degradation* (fault injection on). Walk through the tabs: *Analysis* (facts with evidence links, quarantined injection line), *Historical memory* (INC-101 failed, INC-102 succeeded), *Validation* (initial REJECTED, correction APPROVED), *Recommendations* (ranking and score breakdown). On *Remediation*, enter your name, **Approve** the top option, **Execute simulation**, **Verify health**. Submit the *Post-mortem* to see the before/after outcome score, then click **Simulate a recurrence**: the new incident's top recommendation cites the first one.
 
