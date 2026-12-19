@@ -31,6 +31,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `upstream_api_timeout` · Action = `enable_circuit_breaker` · Success = Yes · Recovery minutes = **8** · Resolution = "Applied enable circuit breaker"
 
+**Engineer feedback:** Card processor was slow; circuit breaker stopped retries piling up and checkout recovered in 8 min. Add an alert on upstream latency > 5s.
 
 ---
 
@@ -56,6 +57,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `db_connection_pool_exhaustion` · Action = `increase_db_pool` · Success = Yes · Recovery minutes = **10** · Resolution = "Applied increase db pool"
 
+**Engineer feedback:** Pool of 50 was too small for peak traffic. Raised pool size, orders saved again in 10 min. Restart was avoided because it failed before (INC-101).
 
 ---
 
@@ -81,6 +83,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `cpu_saturation` · Action = `scale_out_service` · Success = Yes · Recovery minutes = **9** · Resolution = "Applied scale out service"
 
+**Engineer feedback:** One node failure pushed all load to the rest. Scaling out fixed it in 9 min. Keep a minimum of 2 spare pods.
 
 ---
 
@@ -106,6 +109,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `network_connectivity_failure` · Action = `failover_network_route` · Success = Yes · Recovery minutes = **10** · Resolution = "Applied failover network route"
 
+**Engineer feedback:** DNS for payments.internal failed. Failover route restored payments in 10 min. Add a secondary DNS resolver.
 
 ---
 
@@ -131,6 +135,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `auth_token_expiry` · Action = `rotate_auth_credentials` · Success = Yes · Recovery minutes = **12** · Resolution = "Applied rotate auth credentials"
 
+**Engineer feedback:** Certificate expired at midnight because nobody renewed it. Rotated the certificate, logins worked again in 12 min. Restart was avoided because it failed before (INC-109). Add auto-renewal and a 30-day expiry alert.
 
 ---
 
@@ -156,6 +161,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `application_bug_deploy` · Action = `rollback_deployment` · Success = Yes · Recovery minutes = **9** · Resolution = "Applied rollback deployment"
 
+**Engineer feedback:** Release 4.2 had a null coupon bug. Rollback fixed checkout in 9 min. Add a coupon test and avoid Friday-evening releases.
 
 ---
 
@@ -181,6 +187,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `slow_database_queries` · Action = `kill_long_running_queries` · Success = Yes · Recovery minutes = **11** · Resolution = "Applied kill long running queries"
 
+**Engineer feedback:** Report query locked the ledger table. Killed the long query, report loaded in 11 min. Add an index and move the report to a read replica.
 
 ---
 
@@ -206,6 +213,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `upstream_api_timeout` · Action = `enable_circuit_breaker` · Success = Yes · Recovery minutes = **5** · Resolution = "Applied enable circuit breaker"
 
+**Engineer feedback:** Same pattern as the payment timeout (INC-1001), only a different vendor. Agent recalled it and the circuit breaker fixed it in 5 min, faster than last time.
 
 ---
 
@@ -231,6 +239,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 
 **Post-mortem:** Root cause = `db_connection_pool_exhaustion` · Action = `increase_db_pool` · Success = Yes · Recovery minutes = **6** · Resolution = "Applied increase db pool"
 
+**Engineer feedback:** Pool exhausted again during the sale. Agent recalled the earlier fix (INC-1002), so we resolved it in 6 min instead of 10. Plan pool size before sales.
 
 ---
 
@@ -255,3 +264,7 @@ In every form: Environment = **production**, Severity = **Let the agent decide**
 ```
 
 **Post-mortem:** Root cause = `cpu_saturation` · Action = `scale_out_service` · Success = Yes · Recovery minutes = **5** · Resolution = "Applied scale out service"
+
+**Engineer feedback:** Same CPU saturation as INC-1003; autoscaler did not trigger. Agent recalled scale-out and fixed it in 5 min. Fix the autoscaler threshold.
+
+---
