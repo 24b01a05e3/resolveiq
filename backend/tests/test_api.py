@@ -126,3 +126,47 @@ def test_avg_time_to_resolve_uses_postmortem_recovery_time(client):
     client.post(f"/api/remediation/{a['id']}/verify")
     client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS)
     assert client.get("/api/dashboard/overview").json()["avg_resolution_minutes"] == 12
+
+
+def _run_fix(client, iid, rec_id):
+    a = client.post(f"/api/incidents/{iid}/remediation/approve",
+                    json={"recommendation_id": rec_id, "approver": "alice.sre"}).json()
+    client.post(f"/api/remediation/{a['id']}/execute")
+    return client.post(f"/api/remediation/{a['id']}/verify").json()["status"]
+
+
+def test_failed_attempt_is_learned_and_ranked_lower_next_time(client):
+    first = client.post("/api/incidents/demo/payment_api_degradation").json()
+    iid, ref = first["incident"]["id"], first["incident"]["reference"]
+    before = {r["action_key"]: r for r in first["recommendations"]}
+    # The engineer tries the 2nd recommendation first: it fails, then the 1st one works.
+    assert _run_fix(client, iid, "REC-RB-DB-003") == "VERIFIED_FAILURE"
+    assert _run_fix(client, iid, "REC-RB-DB-001") == "VERIFIED_SUCCESS"
+    out = client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS).json()
+    assert [f["action_key"] for f in out["failed_attempts_learned"]] == ["kill_long_running_queries"]
+
+    repeat = client.post("/api/incidents/demo/payment_api_degradation").json()
+    recs = {r["action_key"]: r for r in repeat["recommendations"]}
+    kill = recs["kill_long_running_queries"]
+    assert kill["score"] < before["kill_long_running_queries"]["score"]
+    assert kill["rank"] == max(r["rank"] for r in recs.values() if r["kind"] == "remediation")
+    assert ref in kill["historical_refs"] and kill["claimed_historical_outcomes"][ref] == "VERIFIED_FAILURE"
+    assert kill["status"] == "VALIDATED" and "verified failure in " + ref in kill["ranking_summary"]
+    assert recs["increase_db_pool"]["rank"] == 1 and ref in recs["increase_db_pool"]["historical_refs"]
+
+
+def test_backfill_learns_failed_attempts_from_older_postmortems(client, db, memory):
+    from app.models import HistoricalResolution, MemoryFeedback
+    from app.services.postmortem import backfill_failed_attempts
+    rep = client.post("/api/incidents/demo/payment_api_degradation").json()
+    iid = rep["incident"]["id"]
+    _run_fix(client, iid, "REC-RB-DB-003")
+    _run_fix(client, iid, "REC-RB-DB-001")
+    client.post(f"/api/incidents/{iid}/postmortem", json=PM_SUCCESS)
+    # Simulate a post-mortem saved before failed attempts were learned.
+    old = db.query(HistoricalResolution).filter_by(source_incident_id=iid, action_key="kill_long_running_queries").one()
+    db.query(MemoryFeedback).filter_by(historical_resolution_id=old.id).delete()
+    db.delete(old)
+    db.commit()
+    assert backfill_failed_attempts(db, memory) == 1
+    assert backfill_failed_attempts(db, memory) == 0  # safe to run on every start

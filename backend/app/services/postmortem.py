@@ -58,6 +58,13 @@ def submit_postmortem(db: Session, memory: MemoryService, incident_id: str, data
         recovery_time_minutes=data.recovery_time_minutes, evidence_summary=data.feedback or data.actual_resolution,
         source="postmortem", verified_by=data.submitted_by if outcome != OutcomeStatus.UNVERIFIED else None,
         is_simulated=inc.is_simulated)
+    failed_attempts = []
+    if outcome != OutcomeStatus.UNVERIFIED:
+        failed_attempts = learn_failed_attempts(db, memory, inc, data.action_key, data.actual_root_cause_key,
+                                                data.actual_root_cause, data.submitted_by)
+        notes += [f"Also learned: '{f['action_key']}' failed health verification in {inc.reference}; "
+                  f"stored as VERIFIED_FAILURE so it ranks lower next time." for f in failed_attempts]
+
     pm = Postmortem(incident_id=inc.id, submitted_by=data.submitted_by, memory_outcome_status=outcome.value,
                     historical_resolution_id=rec.id,
                     **data.model_dump(exclude={"submitted_by"}))
@@ -69,6 +76,7 @@ def submit_postmortem(db: Session, memory: MemoryService, incident_id: str, data
     return {
         "postmortem_id": pm.id, "historical_resolution_id": rec.id, "incident_ref": inc.reference,
         "memory_outcome_status": outcome.value, "vector_indexed": rec.vector_indexed, "notes": notes,
+        "failed_attempts_learned": failed_attempts,
         "learning_effect": {
             "action_key": data.action_key, "outcome_score_before": a_before, "outcome_score_after": a_after,
             "explanation": (f"Future '{data.actual_root_cause_key}' incidents will see '{data.action_key}' with "
@@ -84,4 +92,46 @@ def get_postmortem(db: Session, incident_id: str) -> Postmortem | None:
 
 
 def historical_for_incident(db: Session, incident_id: str) -> HistoricalResolution | None:
-    return db.scalar(select(HistoricalResolution).where(HistoricalResolution.source_incident_id == incident_id))
+    """The memory record of the fix the post-mortem confirmed (failed attempts have their own records)."""
+    pm = db.scalar(select(Postmortem).where(Postmortem.incident_id == incident_id))
+    return db.get(HistoricalResolution, pm.historical_resolution_id) if pm else None
+
+
+def learn_failed_attempts(db: Session, memory: MemoryService, inc, fixed_action: str, cause_key: str,
+                          cause: str, engineer: str) -> list[dict]:
+    """Store each fix that health verification proved FAILED during this incident as VERIFIED_FAILURE.
+
+    Only failures confirmed by verification are stored, and only once the engineer's post-mortem has
+    confirmed the root cause, so the next similar incident ranks that fix lower and cites where it failed.
+    """
+    failed = db.scalars(select(RemediationAction).where(
+        RemediationAction.incident_id == inc.id, RemediationAction.status == "VERIFIED_FAILURE",
+        RemediationAction.action_key.is_not(None), RemediationAction.action_key != fixed_action)
+        .order_by(RemediationAction.executed_at)).all()
+    learned = []
+    for key in dict.fromkeys(a.action_key for a in failed):
+        if db.scalar(select(HistoricalResolution).where(
+                HistoricalResolution.source_incident_id == inc.id, HistoricalResolution.action_key == key,
+                HistoricalResolution.is_active.is_(True))):
+            continue  # already learned
+        rb = db.scalar(select(Runbook).where(Runbook.action_key == key))
+        rec = memory.add_resolution(
+            db, actor=engineer, incident_ref=inc.reference, source_incident_id=inc.id, title=inc.title,
+            description=inc.description, category=inc.category or "Application", service=inc.service,
+            environment=inc.environment, root_cause_key=cause_key, root_cause=cause,
+            solution_title=(rb.title if rb else key)[:255], action_key=key, runbook_id=rb.id if rb else None,
+            outcome_status=OutcomeStatus.VERIFIED_FAILURE.value, recovery_time_minutes=None,
+            evidence_summary=f"Tried during {inc.reference}; simulated health verification failed.",
+            source="postmortem", verified_by=engineer, is_simulated=inc.is_simulated)
+        learned.append({"action_key": key, "historical_resolution_id": rec.id})
+    return learned
+
+
+def backfill_failed_attempts(db: Session, memory: MemoryService) -> int:
+    """Catch up post-mortems submitted before failed attempts were learned. Safe to run repeatedly."""
+    count = 0
+    for pm in db.scalars(select(Postmortem).where(Postmortem.memory_outcome_status != OutcomeStatus.UNVERIFIED.value)):
+        inc = get_incident(db, pm.incident_id)
+        count += len(learn_failed_attempts(db, memory, inc, pm.action_key, pm.actual_root_cause_key,
+                                           pm.actual_root_cause, pm.submitted_by))
+    return count

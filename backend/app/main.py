@@ -29,6 +29,11 @@ async def lifespan(app: FastAPI):
         from app.seed.seeder import seed
         with session_scope() as db:
             seed(db, get_memory_service())
+    from app.services.postmortem import backfill_failed_attempts
+    with session_scope() as db:
+        n = backfill_failed_attempts(db, get_memory_service())
+        if n:
+            logging.getLogger(__name__).info("learned %d failed fix attempt(s) from earlier post-mortems", n)
     yield
 
 
