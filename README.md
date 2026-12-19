@@ -43,7 +43,7 @@ Screenshots use the built-in **simulated** demo scenarios.
 | React / Vite / Tailwind dashboard (overview, submission, analysis, agent activity, memory, recommendations, validation, remediation, post-mortem) | ✅ Implemented + tested |
 | Authentication / RBAC | ❌ Not implemented (MVP; do not expose publicly) |
 
-**Tests:** backend `64 passed` (`pytest -q`, Mock LLM, no network); frontend `22 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
+**Tests:** backend `67 passed` (`pytest -q`, Mock LLM, no network); frontend `23 passed` (`npm test`, Vitest + Testing Library, API mocked with fixtures captured from the real backend). The full UI flow was also run end to end in headless Chromium against a live backend with no console errors.
 
 ---
 

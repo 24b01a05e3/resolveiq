@@ -126,11 +126,14 @@ class MemoryService:
                          outcome, fields["description"])
         if db.scalar(select(HistoricalResolution).where(HistoricalResolution.content_hash == h)):
             raise DuplicateMemoryError(f"duplicate memory record for {fields['incident_ref']}")
+        # One active record per (incident, action): an incident that tried a fix that failed and
+        # then one that worked is remembered as two lessons, never the same action twice.
         if fields.get("source_incident_id") and db.scalar(
                 select(HistoricalResolution).where(
                     HistoricalResolution.source_incident_id == fields["source_incident_id"],
+                    HistoricalResolution.action_key == fields["action_key"],
                     HistoricalResolution.is_active.is_(True))):
-            raise DuplicateMemoryError("incident already has an active memory record")
+            raise DuplicateMemoryError("incident already has an active memory record for this action")
         rec = HistoricalResolution(content_hash=h, **fields)
         if outcome in VERIFIED_OUTCOMES and rec.verified_at is None:
             rec.verified_at = datetime.now(timezone.utc)

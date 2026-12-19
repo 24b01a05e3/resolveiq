@@ -1,8 +1,7 @@
 // Reusable presentational components shared by every page.
 import {
   Ban, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, FlaskConical, Info, LoaderCircle, ShieldAlert,
-  ShieldCheck, TriangleAlert,
-} from 'lucide-react'
+  ShieldCheck, TriangleAlert, RefreshCw } from 'lucide-react'
 
 export function Card({ title, icon: Icon, action, children, className = '', bodyClass = 'p-5' }) {
   return (
@@ -209,5 +208,20 @@ export function KV({ label, children }) {
       <div className="text-[11px] font-medium uppercase tracking-wider text-ink-3">{label}</div>
       <div className="mt-1 text-sm text-ink-1">{children}</div>
     </div>
+  )
+}
+
+
+// Refresh button with visible feedback: spins while loading, then shows when the data was updated
+// (or why the reload failed), so a click that brings no new numbers still looks like it worked.
+export function RefreshButton({ loading, updatedAt, error, onClick }) {
+  return (
+    <span className="inline-flex items-center gap-3">
+      <span className="text-xs text-ink-3" role="status" aria-live="polite">
+        {loading ? 'Refreshing…' : error ? <span className="text-critical">Refresh failed: {error}</span>
+          : updatedAt ? `Updated ${updatedAt.toLocaleTimeString()}` : ''}
+      </span>
+      <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => onClick()}>Refresh</Button>
+    </span>
   )
 }

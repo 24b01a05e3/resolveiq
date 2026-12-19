@@ -1,15 +1,15 @@
-import { CirclePlus, ListChecks, RefreshCw, Search } from 'lucide-react'
+import { CirclePlus, ListChecks, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import IncidentTable from '../components/IncidentTable'
-import { Button, Card, Empty, ErrorState, Loading, PageHeader } from '../components/ui'
+import { Button, Card, Empty, ErrorState, Loading, PageHeader, RefreshButton } from '../components/ui'
 import { useApi } from '../lib/useApi'
 
 const STATUS_FILTERS = ['ALL', 'AWAITING_APPROVAL', 'RESOLVED', 'FAILED', 'ESCALATED', 'RECEIVED']
 
 export default function IncidentListPage() {
-  const { data, error, loading, reload } = useApi(() => api.listIncidents(), [])
+  const { data, error, loading, updatedAt, reload } = useApi(() => api.listIncidents(), [])
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('ALL')
 
@@ -21,7 +21,7 @@ export default function IncidentListPage() {
     <>
       <PageHeader title="Incidents" subtitle="Every incident processed by the four-agent workflow."
         actions={<>
-          <Button variant="secondary" icon={RefreshCw} onClick={() => reload()}>Refresh</Button>
+          <RefreshButton loading={loading} updatedAt={updatedAt} error={error} onClick={reload} />
           <Link to="/incidents/new"><Button icon={CirclePlus}>Report incident</Button></Link>
         </>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">

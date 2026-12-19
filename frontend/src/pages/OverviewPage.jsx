@@ -1,15 +1,15 @@
-import { Activity, Bot, Brain, HeartPulse, ListChecks, RefreshCw, Siren } from 'lucide-react'
+import { Activity, Bot, Brain, HeartPulse, ListChecks, Siren } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { CategoryBarChart, OutcomeBreakdown } from '../components/charts'
 import IncidentTable from '../components/IncidentTable'
-import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorState, Loading, PageHeader, RefreshButton } from '../components/ui'
 import { AGENT_LABEL } from '../lib/labels'
 import { fmtPct, useApi } from '../lib/useApi'
 
 
 export default function OverviewPage() {
-  const { data, error, loading, reload } = useApi(async () => {
+  const { data, error, loading, updatedAt, reload } = useApi(async () => {
     const [overview, categories, services, memory, impact] = await Promise.all([
       api.overview(), api.categories(), api.serviceHealth(), api.memoryStats(),
       Promise.resolve().then(api.impact).catch(() => null), // optional: the rest of the dashboard still loads without it
@@ -28,7 +28,7 @@ export default function OverviewPage() {
         title="Operations overview"
         subtitle="Live statistics from the ResolveIQ backend. Demo data is simulated."
         actions={<>
-          <Button variant="secondary" icon={RefreshCw} onClick={() => reload()}>Refresh</Button>
+          <RefreshButton loading={loading} updatedAt={updatedAt} error={error} onClick={reload} />
           <Link to="/incidents/new"><Button icon={Siren}>Report incident</Button></Link>
         </>}
       />

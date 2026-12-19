@@ -131,8 +131,12 @@ class ValidationSafetyAgent(BaseAgent[ValidationInput, ValidationReportModel]):
         # 3. historical references exist in SQLite and claimed outcomes match the record
         bad_hist, bad_claims = [], []
         for ref in r.historical_refs:
-            rec = db.scalar(select(HistoricalResolution).where(HistoricalResolution.incident_ref == ref,
-                                                               HistoricalResolution.is_active.is_(True)))
+            # Match the action too: one incident can hold several lessons (a failed fix and the one that worked).
+            q = select(HistoricalResolution).where(HistoricalResolution.incident_ref == ref,
+                                                   HistoricalResolution.is_active.is_(True))
+            if r.action_key:
+                q = q.where(HistoricalResolution.action_key == r.action_key)
+            rec = db.scalars(q).first()
             if rec is None:
                 bad_hist.append(ref)
                 continue
